@@ -97,19 +97,24 @@
         <div class="container mx-auto px-4">
             <h1 class="text-3xl font-bold text-center">音乐批量下载器</h1>
             <p class="text-xs text-center text-gray-500 mt-1">下载速度非常慢(‾◡◝)</p>
-            <div class="flex justify-center mt-4 gap-2">
+            <div class="flex flex-wrap justify-center mt-4 gap-2">
                 <!-- 搜索类型选择：单曲/歌单 -->
                 <select id="search-type" class="p-2 bg-transparent glass-effect">
                     <option value="1">单曲</option>
                     <option value="1000">歌单</option>
                 </select>
                 <!-- 搜索输入框，支持关键词或歌单ID -->
-                <input type="text" id="search-input" placeholder="输入关键词以搜索  或输入歌单ID直接跳转" class="p-2 w-96 bg-transparent glass-effect">
+                <input type="text" id="search-input" placeholder="输入关键词以搜索  或输入歌单ID直接跳转" class="p-2 w-96 max-w-full bg-transparent glass-effect">
                 <!-- 搜索按钮 -->
-                <button id="search-btn" class="p-2 bg-blue-500 hover-effect">
+                <button id="search-btn" class="p-2 bg-blue-500 hover-effect" title="搜索">
                     <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                     </svg>
+                </button>
+                <!-- API 设置按钮 -->
+                <button id="api-settings-btn" class="px-3 py-2 glass-effect hover-effect flex items-center gap-1.5 text-sm font-medium" title="配置搜索与下载 API 地址">
+                    <span id="api-status-dot" class="inline-block w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+                    <span>API 设置</span>
                 </button>
             </div>
         </div>
@@ -120,11 +125,10 @@
             <div class="flex items-center">
                 <label for="quality-select" class="mr-2 self-center quality-label-bg">音质选择：</label>
                 <select id="quality-select" class="p-2 bg-transparent glass-effect">
-                    <option value="standard">标准 (128k)</option>
-                    <option value="exhigh">极高 (320k)</option>
-                    <option value="lossless">无损 (FLAC)</option>
-                    <option value="hires">Hi-Res (24bit/96kHz)</option>
-                    <option value="jyeffect">高清环绕声</option>
+                    <option value="128">标准 (128k)</option>
+                    <option value="192">较高 (192k)</option>
+                    <option value="320" selected>极高 (320k)</option>
+                    <option value="2000">无损 (FLAC)</option>
                 </select>
             </div>
             <!-- 下载按钮：JS根据当前模式动态切换文本和功能 -->
@@ -166,19 +170,49 @@
         <!-- 单曲预览弹窗 -->
         <div id="preview" class="glass-effect p-4 hidden z-50 fixed"></div>
     </main>
-    <!-- 页脚区域，版权声明与免责声明 -->
+
+    <!-- API 设置弹窗 -->
+    <div id="api-settings-modal" class="fixed inset-0 bg-black/40 backdrop-blur-sm hidden items-center justify-center z-50 p-4">
+        <div class="glass-effect bg-white/90 w-full max-w-lg p-6 shadow-2xl animate-fadeIn">
+            <div class="flex justify-between items-center mb-4">
+                <h2 class="text-xl font-bold">API 接口设置</h2>
+                <button id="close-api-modal-btn" class="px-2.5 py-1 text-sm hover:bg-gray-200" title="关闭">✕</button>
+            </div>
+            <p class="text-xs text-gray-600 mb-4 leading-relaxed">
+                配置仅保存在当前浏览器的本地存储（localStorage）中，不会上传至任何服务器。如果站点部署方已通过环境变量注入默认接口，留空或点击「恢复默认」即可使用默认配置。
+            </p>
+            <div id="api-config-source" class="text-xs px-3 py-2 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 mb-4"></div>
+            <div class="space-y-4">
+                <div>
+                    <label for="input-cloud-api" class="block text-sm font-medium mb-1">网易云元数据 API（backends.netease.base）</label>
+                    <input type="url" id="input-cloud-api" placeholder="例如：https://zm.wwoyun.cn/" class="w-full p-2 text-sm">
+                    <p class="text-xs text-gray-500 mt-1">兼容 NeteaseCloudMusicApi，负责搜索、歌单详情与曲目列表（<code>/cloudsearch</code>、<code>/playlist/detail</code>、<code>/playlist/track/all</code>）。</p>
+                </div>
+                <div>
+                    <label for="input-api-base" class="block text-sm font-medium mb-1">Meting 音频解析 API（backends.meting.base）</label>
+                    <input type="url" id="input-api-base" placeholder="例如：https://api.qijieya.cn/meting/" class="w-full p-2 text-sm">
+                    <p class="text-xs text-gray-500 mt-1">兼容 Meting API，负责音频直链解析（<code>?server=netease&amp;type=url&amp;id=...&amp;br=...</code>）。</p>
+                </div>
+            </div>
+            <div id="api-test-status" class="mt-3 text-xs hidden p-2.5 rounded-lg border"></div>
+            <div class="flex flex-wrap justify-end gap-2 mt-5">
+                <button id="test-api-btn" class="px-3 py-2 text-sm bg-sky-500 text-white hover:bg-sky-600">测试连接</button>
+                <button id="reset-api-btn" class="px-3 py-2 text-sm bg-gray-200 hover:bg-gray-300">恢复默认</button>
+                <button id="save-api-btn" class="px-4 py-2 text-sm bg-blue-600 text-white hover:bg-blue-700 font-medium">保存设置</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 页脚区域 -->
     <footer class="glass-effect py-4 w-full" id="footer">
         <div class="container mx-auto px-4 text-center">
             <p>
-                BY  
+                BY
                 <a href="https://enashpinal.pages.dev" class="underline hover:text-blue-500">Enashpinal</a>
-                <br>
-                <!-- 版权及免责声明，禁止商业传播，鼓励正版音乐 -->
-                本页面为开源项目部署实例，仅供个人研究、学习或技术演示用途，不得用于商业传播或公开分发。本工具不存储、分发或传播任何受版权保护的音乐内容。用户使用本工具下载、缓存或分享任何音乐资源时，应自行确保符合相关法律法规及版权规定。由于用户使用本工具导致的任何版权纠纷或法律责任，均由用户本人承担，开发者不承担任何责任。开发者强烈建议用户尊重音乐版权，支持正版音乐。如有任何侵权或违法行为，开发者有权随时停止本项目的维护与发布。
             </p>
         </div>
     </footer>
-    <!-- 主逻辑脚本文件 -->
-    <script src="script.js"></script>
+    <!-- 主逻辑脚本文件（ES Module，自动加载 config.js） -->
+    <script type="module" src="script.js"></script>
 </body>
 </html>
