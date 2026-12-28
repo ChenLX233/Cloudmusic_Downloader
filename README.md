@@ -2,7 +2,7 @@
 
 开源纯前端 **网易云音乐下载 / 网易云音乐批量下载器**，基于 [Enashpinal/cloudmusic_downloader](https://github.com/Enashpinal/cloudmusic_downloader)（新版：[ENA-QWQ/Mscd](https://github.com/ENA-QWQ/Mscd)）修改优化。支持网易云单曲与歌单关键词 / 歌单 ID 搜索、沉底通栏在线试听、128k / 192k / 320k / 无损 FLAC 音质选择、**FLAC 内置歌词（Vorbis Comment）与 `.lrc` 歌词导出**、以及单曲/多歌单 ZIP 批量打包下载，可直接部署到 Cloudflare Pages / GitHub Pages。
 
-> **重要说明**：本项目**仅支持下载非 VIP 歌曲**（VIP 歌曲受平台权限限制，仅能试听/下载试听片段）。
+> **重要说明**：本项目**仅支持下载非 VIP 歌曲**？！。
 
 - **在线演示（本修改版）**：https://neteasedown.pages.dev/
 - **原版演示**：https://mscdownload.pages.dev
