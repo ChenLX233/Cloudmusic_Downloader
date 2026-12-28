@@ -1,11 +1,9 @@
 # Cloudmusic_Downloader
 
-基于开源项目 [Enashpinal/cloudmusic_downloader](https://github.com/Enashpinal/cloudmusic_downloader)（新版：[ENA-QWQ/Mscd](https://github.com/ENA-QWQ/Mscd)）修改优化的纯前端音乐批量下载器，支持关键词/歌单 ID 搜索、在线试听、音质选择以及单曲/歌单 ZIP 批量打包下载。
+基于开源项目 [Enashpinal/cloudmusic_downloader](https://github.com/Enashpinal/cloudmusic_downloader)（新版：[ENA-QWQ/Mscd](https://github.com/ENA-QWQ/Mscd)）修改优化的网易云非VIP!?音乐批量下载器，支持关键词/歌单 ID 搜索、在线试听、音质选择以及单曲/歌单 ZIP 批量打包下载。
 
 - **本修改版演示**：https://neteasedown.pages.dev/
 - **原版演示**：https://mscdownload.pages.dev
-
-> **架构说明**：本项目已升级为 **NeteaseCloudMusicApi + Meting API 双后端模式**（无需再自建 `POST /download` 转发服务器），同时支持在 `config.js` 配置默认后端、通过 Cloudflare Pages 环境变量覆盖，或在网页右上角 **「API 设置」** 弹窗中临时自定义。
 
 ---
 
