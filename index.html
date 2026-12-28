@@ -29,7 +29,6 @@
             background-size: cover;
             background-position: center;
             background-attachment: fixed;
-            transition: background-image 0.4s ease;
             overflow-x: hidden;
         }
 
@@ -57,12 +56,31 @@
 
         /* 沉底播放栏与浮层略增不透明度，防止底部内容穿透干扰 */
         .dark-glass-strong {
-            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), 0.72);
-            backdrop-filter: blur(20px) saturate(175%);
-            -webkit-backdrop-filter: blur(20px) saturate(175%);
+            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), min(0.92, calc(var(--glass-a) + 0.24)));
+            backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(175%);
+            -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(175%);
             border-top: 1px solid rgba(255, 255, 255, 0.24);
             box-shadow: 0 -12px 36px -10px rgba(0, 20, 24, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
             color: #f8fafc;
+        }
+
+        /* 圆角毛玻璃下拉菜单 */
+        .glass-dropdown-menu {
+            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), min(0.88, calc(var(--glass-a) + 0.26)));
+            backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
+            -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
+            border: 1px solid rgba(255, 255, 255, 0.26);
+            box-shadow:
+                0 18px 40px -10px rgba(0, 16, 22, 0.58),
+                inset 0 1px 0 rgba(255, 255, 255, 0.28);
+            transform-origin: top right;
+            transition: opacity 180ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+        }
+        .glass-dropdown-menu.dropdown-closed {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(-6px) scale(0.95);
+            filter: blur(4px);
         }
 
         .dark-input {
@@ -78,10 +96,6 @@
             border-color: rgba(103, 232, 249, 0.85);
             box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
         }
-        .dark-input option {
-            background: #06353a;
-            color: #f8fafc;
-        }
 
         /* 四级按钮体系 */
         .tactile {
@@ -89,24 +103,49 @@
         }
         .tactile:active { transform: scale(0.96); }
 
-        /* Tier 1: 核心主行动按钮 */
-        .btn-t1 {
-            background: linear-gradient(180deg, #22d3ee 0%, #0891b2 100%);
-            color: #042f2e;
-            border: 1px solid rgba(255, 255, 255, 0.35);
-            box-shadow: 0 6px 20px -6px rgba(6, 182, 212, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-            font-weight: 700;
+        /* Tier 1: 核心主行动按钮（靛青色） */
+        .btn-t1,
+        .btn-t1-indigo {
+            background: linear-gradient(180deg, #2775b6 0%, #165e8a 100%);
+            color: #ffffff;
+            border: 1px solid rgba(186, 230, 253, 0.38);
+            box-shadow: 0 8px 22px -6px rgba(22, 94, 138, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.32);
+            font-weight: 600;
         }
-        .btn-t1:hover { filter: brightness(1.08); }
+        .btn-t1:hover,
+        .btn-t1-indigo:hover { filter: brightness(1.10); }
 
-        .btn-t1-emerald {
-            background: linear-gradient(180deg, #34d399 0%, #059669 100%);
-            color: #022c22;
-            border: 1px solid rgba(255, 255, 255, 0.35);
-            box-shadow: 0 6px 20px -6px rgba(16, 185, 129, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.45);
-            font-weight: 700;
+        /* 开关组件（偏好设置弹窗） */
+        .toggle-switch {
+            position: relative;
+            width: 42px;
+            height: 24px;
+            border-radius: 9999px;
+            background: rgba(255, 255, 255, 0.16);
+            border: 1px solid rgba(255, 255, 255, 0.22);
+            transition: background-color 200ms ease, border-color 200ms ease;
+            cursor: pointer;
+            flex-shrink: 0;
         }
-        .btn-t1-emerald:hover { filter: brightness(1.08); }
+        .toggle-switch::after {
+            content: "";
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 18px;
+            height: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
+            transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
+        }
+        .toggle-switch[aria-checked="true"] {
+            background: #177cb0;
+            border-color: rgba(147, 197, 253, 0.55);
+        }
+        .toggle-switch[aria-checked="true"]::after {
+            transform: translateX(18px);
+        }
 
         /* Tier 2: 次级功能按钮 */
         .btn-t2 {
@@ -322,12 +361,12 @@
 <body class="font-sans antialiased" style="background-image: url('https://t.alcy.cc/ycy/');">
     <div id="bg-scrim"></div>
 
-    <!-- 顶部悬浮灵动岛（统一承担：就绪状态 / 所有轻提示文字 / 下载进度） -->
+    <!-- 顶部悬浮灵动岛（单击打开透明度与歌词偏好设置；实时显示提示文字与下载进度） -->
     <div class="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-3 w-full flex justify-center">
         <div id="dynamic-island"
              class="pointer-events-auto transition-all duration-400 ease-ios dark-glass overflow-hidden flex items-center cursor-pointer max-w-full"
              style="min-width: 188px; max-width: min(440px, calc(100vw - 24px)); min-height: 38px; border-radius: 9999px; padding: 6px 14px;"
-             title="灵动状态岛：显示系统通知与下载进度">
+             title="单击打开透明度与歌词设置">
             <!-- 状态 1：空闲就绪 -->
             <div id="island-idle" class="flex items-center justify-center gap-2 w-full text-xs text-cyan-50 select-none">
                 <span id="island-idle-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0"></span>
@@ -358,7 +397,7 @@
                     </div>
                 </div>
                 <div class="h-1.5 w-full bg-white/15 rounded-full overflow-hidden relative">
-                    <div id="island-progress-bar" class="h-full bg-gradient-to-r from-cyan-300 to-emerald-300 rounded-full relative shimmer-bar transition-all duration-200" style="width: 0%"></div>
+                    <div id="island-progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-cyan-300 rounded-full relative shimmer-bar transition-all duration-200" style="width: 0%"></div>
                 </div>
             </div>
         </div>
@@ -372,7 +411,7 @@
             <header class="dark-glass rounded-[24px] p-4 sm:p-6 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-9 h-9 rounded-[12px] bg-gradient-to-br from-cyan-400 to-teal-600 text-slate-950 inline-flex items-center justify-center shadow-lg">
+                        <span class="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[#2775b6] to-[#165e8a] text-white inline-flex items-center justify-center shadow-lg border border-white/25">
                             <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"></path>
                             </svg>
@@ -398,9 +437,8 @@
                     </div>
                 </div>
 
-                <!-- 搜索栏（分段切换 + 输入框 + Tier 1 搜索主按钮） -->
+                <!-- 搜索栏（分段切换 + 输入框 + Tier 1 靛青搜索主按钮） -->
                 <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                    <!-- 隐藏原 select 保持语义兼容，前台用分段滑块控制 -->
                     <select id="search-type" class="hidden" aria-label="搜索类型">
                         <option value="1" selected>单曲</option>
                         <option value="1000">歌单</option>
@@ -416,7 +454,7 @@
                         <button id="clear-input-btn" type="button" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 tactile btn-t4 w-6 h-6 rounded-full flex items-center justify-center text-xs" title="清空输入">✕</button>
                     </div>
 
-                    <!-- Tier 1 核心主行动按钮 -->
+                    <!-- Tier 1 核心主行动按钮（靛青色） -->
                     <button id="search-btn" type="button" class="tactile btn-t1 px-5 py-2.5 rounded-[14px] text-sm flex items-center justify-center gap-1.5 shrink-0" title="搜索">
                         <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
@@ -443,16 +481,28 @@
                         </div>
                     </div>
 
-                    <!-- Tier 2 次级控制区：音质 + 分级全选 -->
+                    <!-- Tier 2 次级控制区：自定义圆角毛玻璃音质下拉 + 分级全选 -->
                     <div class="flex flex-wrap items-center gap-2">
-                        <select id="quality-select" class="dark-input px-2.5 py-1.5 rounded-[10px] text-xs font-medium cursor-pointer" title="选择试听与下载音质">
+                        <!-- 隐藏原生 select 保持值兼容 -->
+                        <select id="quality-select" class="hidden" aria-label="音质选择">
                             <option value="128">标准 (128k)</option>
                             <option value="192">较高 (192k)</option>
                             <option value="320" selected>极高 (320k)</option>
                             <option value="2000">无损 (FLAC)</option>
                         </select>
-                        <button id="select-page-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[10px] text-xs font-medium">全选本页</button>
-                        <button id="select-all-btn" type="button" class="hidden tactile btn-t2 px-3 py-1.5 rounded-[10px] text-xs font-medium text-cyan-200 border-cyan-300/35">全选全部</button>
+                        <!-- 自定义圆角毛玻璃下拉组件 -->
+                        <div id="quality-dropdown" class="relative">
+                            <button id="quality-dropdown-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium flex items-center gap-2 min-w-[116px] justify-between" aria-haspopup="listbox" aria-expanded="false" title="选择试听与下载音质">
+                                <span id="quality-dropdown-label">极高 (320k)</span>
+                                <svg id="quality-dropdown-arrow" class="w-3.5 h-3.5 opacity-80 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
+                                </svg>
+                            </button>
+                            <div id="quality-dropdown-menu" class="glass-dropdown-menu dropdown-closed absolute right-0 mt-2 w-40 rounded-[16px] p-1.5 z-40 space-y-0.5" role="listbox"></div>
+                        </div>
+
+                        <button id="select-page-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium">全选本页</button>
+                        <button id="select-all-btn" type="button" class="hidden tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium text-cyan-200 border-cyan-300/35">全选全部</button>
                     </div>
                 </div>
 
@@ -463,21 +513,21 @@
                 <div id="pagination" class="pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-1.5 text-xs hidden"></div>
             </main>
 
-            <!-- 极简页脚（无免责声明） -->
+            <!-- 极简页脚 -->
             <footer class="text-center py-2 text-xs text-cyan-100/75 mt-auto" id="footer">
                 BY <a href="https://enashpinal.pages.dev" target="_blank" rel="noreferrer" class="underline underline-offset-2 hover:text-white">Enashpinal</a>
             </footer>
         </div>
     </div>
 
-    <!-- 底部悬浮批量操作坞（仅勾选 >=1 项时弹簧升起；自动避让沉底播放栏） -->
+    <!-- 底部悬浮批量操作坞（仅勾选 >=1 项时弹簧升起；按钮改为靛青色） -->
     <div id="action-dock" class="dark-glass rounded-full px-4 py-2 flex items-center gap-3 text-xs shadow-2xl">
         <span class="font-medium whitespace-nowrap">已选 <strong id="dock-count" class="font-mono tabular-nums text-cyan-200">0</strong> <span id="dock-unit">首</span></span>
         <span class="h-3.5 w-px bg-white/20"></span>
         <span id="dock-quality-label" class="text-cyan-100/85 hidden sm:inline">极高 (320k)</span>
         <button id="dock-clear-btn" type="button" class="tactile btn-t4 px-2 py-1 rounded-full text-xs">清空</button>
-        <button id="download-btn" type="button" class="tactile btn-t1-emerald px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 whitespace-nowrap">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+        <button id="download-btn" type="button" class="tactile btn-t1-indigo px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 whitespace-nowrap">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
             </svg>
             <span id="dock-action-text">打包下载 ZIP</span>
@@ -490,7 +540,7 @@
         <!-- 顶部贴边可拖动进度条 -->
         <div id="bp-seek-wrap" class="player-seek-wrap w-full" title="点击拖动播放进度">
             <div class="player-seek-track w-full bg-white/15 relative overflow-hidden">
-                <div id="bp-progress" class="h-full bg-gradient-to-r from-cyan-300 to-emerald-300 transition-all duration-100" style="width: 0%"></div>
+                <div id="bp-progress" class="h-full bg-gradient-to-r from-[#2775b6] to-cyan-300 transition-all duration-100" style="width: 0%"></div>
             </div>
         </div>
 
@@ -545,8 +595,62 @@
         </div>
     </div>
 
-    <!-- API 接口设置弹窗（深青液态毛玻璃 + 模糊桥接） -->
-    <div id="api-settings-modal" class="fixed inset-0 z-60 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/45 backdrop-blur-sm" style="z-index: 60;">
+    <!-- 弹窗 1：外观透明度与歌词设置（单击顶部灵动岛打开） -->
+    <div id="prefs-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/45 backdrop-blur-sm" style="z-index: 60;">
+        <div class="modal-card dark-glass rounded-[24px] w-full max-w-md p-5 sm:p-6 space-y-5">
+            <div class="flex items-start justify-between gap-3">
+                <div>
+                    <h2 class="text-base font-bold text-white">界面透明度与下载偏好</h2>
+                    <p class="text-xs text-cyan-100/75 mt-0.5">实时生效并保存在当前浏览器中</p>
+                </div>
+                <button id="close-prefs-modal-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-[10px] flex items-center justify-center text-xs" title="关闭">✕</button>
+            </div>
+
+            <!-- 透明度与模糊度滑轨 -->
+            <div class="space-y-3.5 text-xs">
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="font-semibold text-cyan-50">毛玻璃透明度</span>
+                        <span id="prefs-alpha-val" class="font-mono tabular-nums text-cyan-200">0.45</span>
+                    </div>
+                    <input id="prefs-alpha-slider" type="range" min="18" max="85" value="45" class="vol-slider w-full">
+                </div>
+                <div class="space-y-1.5">
+                    <div class="flex items-center justify-between">
+                        <span class="font-semibold text-cyan-50">毛玻璃模糊度</span>
+                        <span id="prefs-blur-val" class="font-mono tabular-nums text-cyan-200">16px</span>
+                    </div>
+                    <input id="prefs-blur-slider" type="range" min="6" max="32" value="16" class="vol-slider w-full">
+                </div>
+            </div>
+
+            <!-- 歌词下载与 FLAC 内嵌开关 -->
+            <div class="space-y-3 pt-3 border-t border-white/15 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <div class="font-semibold text-white">FLAC 内置歌词</div>
+                        <p class="text-cyan-100/70 mt-0.5">下载无损 FLAC 时自动将 LRC 歌词写入音频标签（LYRICS）</p>
+                    </div>
+                    <button id="toggle-flac-lyrics" type="button" role="switch" aria-checked="true" class="toggle-switch" title="开关 FLAC 内置歌词"></button>
+                </div>
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <div class="font-semibold text-white">同时下载 .lrc 歌词文件</div>
+                        <p class="text-cyan-100/70 mt-0.5">单曲额外保存 .lrc，批量打包时与音频一同写入 ZIP</p>
+                    </div>
+                    <button id="toggle-download-lrc" type="button" role="switch" aria-checked="false" class="toggle-switch" title="开关同时下载 .lrc 文件"></button>
+                </div>
+            </div>
+
+            <div class="flex items-center justify-between gap-2 pt-3 border-t border-white/15">
+                <button id="reset-prefs-btn" type="button" class="tactile btn-t4 px-3 py-1.5 rounded-[10px] text-xs">恢复默认</button>
+                <button id="done-prefs-btn" type="button" class="tactile btn-t1 px-4 py-2 rounded-[12px] text-xs">完成</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗 2：API 接口设置弹窗 -->
+    <div id="api-settings-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/45 backdrop-blur-sm" style="z-index: 60;">
         <div class="modal-card dark-glass rounded-[24px] w-full max-w-lg p-5 sm:p-6 space-y-4">
             <div class="flex items-start justify-between gap-3">
                 <div>
@@ -567,7 +671,7 @@
                 <div>
                     <label for="input-api-base" class="block font-semibold mb-1.5 text-cyan-50">Meting 音频解析 API（backends.meting.base）</label>
                     <input type="url" id="input-api-base" placeholder="例如：https://api.qijieya.cn/meting/" class="dark-input w-full px-3.5 py-2.5 rounded-[12px] text-xs font-mono">
-                    <p class="text-cyan-100/65 mt-1">兼容 Meting API，负责音频直链解析（<code>?server=netease&amp;type=url&amp;id=...&amp;br=...</code>）。</p>
+                    <p class="text-cyan-100/65 mt-1">兼容 Meting API，负责音频直链解析与歌词获取。</p>
                 </div>
             </div>
 

@@ -428,6 +428,270 @@ async function fetchAudioBlob(songId, br = 320) {
 }
 
 // =======================
+// 4.5 外观偏好、歌词获取与 FLAC 内置歌词写入
+// =======================
+const PREFS_STORAGE_KEY = 'cloudmusic_ui_prefs';
+const DEFAULT_UI_PREFS = {
+    glassAlpha: 0.45,
+    glassBlur: 16,
+    embedFlacLyrics: true,
+    downloadLrcFile: false
+};
+let uiPrefs = { ...DEFAULT_UI_PREFS };
+
+function loadUiPrefs() {
+    try {
+        const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+        if (!raw) {
+            uiPrefs = { ...DEFAULT_UI_PREFS };
+            return;
+        }
+        const parsed = JSON.parse(raw);
+        uiPrefs = {
+            glassAlpha: Number.isFinite(Number(parsed.glassAlpha))
+                ? Math.max(0.18, Math.min(0.85, Number(parsed.glassAlpha)))
+                : DEFAULT_UI_PREFS.glassAlpha,
+            glassBlur: Number.isFinite(Number(parsed.glassBlur))
+                ? Math.max(6, Math.min(32, Number(parsed.glassBlur)))
+                : DEFAULT_UI_PREFS.glassBlur,
+            embedFlacLyrics: typeof parsed.embedFlacLyrics === 'boolean'
+                ? parsed.embedFlacLyrics
+                : DEFAULT_UI_PREFS.embedFlacLyrics,
+            downloadLrcFile: typeof parsed.downloadLrcFile === 'boolean'
+                ? parsed.downloadLrcFile
+                : DEFAULT_UI_PREFS.downloadLrcFile
+        };
+    } catch (_) {
+        uiPrefs = { ...DEFAULT_UI_PREFS };
+    }
+}
+
+function saveUiPrefs() {
+    try {
+        localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(uiPrefs));
+    } catch (_) {}
+}
+
+function applyUiPrefs() {
+    const root = document.documentElement.style;
+    root.setProperty('--glass-a', uiPrefs.glassAlpha.toFixed(2));
+    root.setProperty('--glass-blur', `${Math.round(uiPrefs.glassBlur)}px`);
+
+    const alphaSlider = document.getElementById('prefs-alpha-slider');
+    const alphaVal = document.getElementById('prefs-alpha-val');
+    const blurSlider = document.getElementById('prefs-blur-slider');
+    const blurVal = document.getElementById('prefs-blur-val');
+    const flacSwitch = document.getElementById('toggle-flac-lyrics');
+    const lrcSwitch = document.getElementById('toggle-download-lrc');
+
+    if (alphaSlider) alphaSlider.value = String(Math.round(uiPrefs.glassAlpha * 100));
+    if (alphaVal) alphaVal.textContent = uiPrefs.glassAlpha.toFixed(2);
+    if (blurSlider) blurSlider.value = String(Math.round(uiPrefs.glassBlur));
+    if (blurVal) blurVal.textContent = `${Math.round(uiPrefs.glassBlur)}px`;
+    if (flacSwitch) flacSwitch.setAttribute('aria-checked', String(uiPrefs.embedFlacLyrics));
+    if (lrcSwitch) lrcSwitch.setAttribute('aria-checked', String(uiPrefs.downloadLrcFile));
+}
+
+async function fetchSongLyric(songId) {
+    const lyricService = appConfig?.services?.lyric || 'meting';
+    if (lyricService === 'meting' && metingApi) {
+        try {
+            const url = applyProxy(buildMetingUrl({ server: 'netease', type: 'lrc', id: songId }));
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            const resp = await fetch(url, { signal: controller.signal });
+            clearTimeout(timer);
+            if (resp.ok) {
+                const text = (await resp.text()).trim();
+                if (text && !text.startsWith('<!') && !text.startsWith('{')) {
+                    return text;
+                }
+            }
+        } catch (_) {}
+    }
+
+    if (cloudApi) {
+        try {
+            const data = await fetchWithRetry(`${cloudApi}/lyric?id=${encodeURIComponent(songId)}`);
+            const lrc = (data?.lrc?.lyric || '').trim();
+            if (lrc) return lrc;
+        } catch (_) {}
+    }
+    return '';
+}
+
+function readUint32LE(bytes, offset) {
+    return (
+        (bytes[offset]) |
+        (bytes[offset + 1] << 8) |
+        (bytes[offset + 2] << 16) |
+        (bytes[offset + 3] << 24)
+    ) >>> 0;
+}
+
+function writeUint32LE(out, offset, value) {
+    out[offset] = value & 0xff;
+    out[offset + 1] = (value >>> 8) & 0xff;
+    out[offset + 2] = (value >>> 16) & 0xff;
+    out[offset + 3] = (value >>> 24) & 0xff;
+}
+
+function buildVorbisCommentPayload(vendorBytes, comments) {
+    const encoder = new TextEncoder();
+    const encodedComments = comments.map(c => encoder.encode(c));
+    let totalLen = 4 + vendorBytes.length + 4;
+    for (const c of encodedComments) {
+        totalLen += 4 + c.length;
+    }
+    const payload = new Uint8Array(totalLen);
+    let pos = 0;
+    writeUint32LE(payload, pos, vendorBytes.length);
+    pos += 4;
+    payload.set(vendorBytes, pos);
+    pos += vendorBytes.length;
+    writeUint32LE(payload, pos, encodedComments.length);
+    pos += 4;
+    for (const c of encodedComments) {
+        writeUint32LE(payload, pos, c.length);
+        pos += 4;
+        payload.set(c, pos);
+        pos += c.length;
+    }
+    return payload;
+}
+
+/**
+ * 将 LRC 歌词作为 Vorbis Comment (LYRICS) 写入 FLAC 二进制元数据块
+ */
+async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
+    if (!lyricsText) return blob;
+    try {
+        const buffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        // 检查 FLAC 魔数 "fLaC"
+        if (bytes.length < 8 || bytes[0] !== 0x66 || bytes[1] !== 0x4c || bytes[2] !== 0x61 || bytes[3] !== 0x43) {
+            return blob;
+        }
+
+        const blocks = [];
+        let offset = 4;
+        let isLast = false;
+        while (!isLast && offset + 4 <= bytes.length) {
+            const headerByte = bytes[offset];
+            isLast = (headerByte & 0x80) !== 0;
+            const blockType = headerByte & 0x7f;
+            const blockLen = (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3];
+            offset += 4;
+            if (offset + blockLen > bytes.length) {
+                return blob; // 元数据损坏，保持原文件不变
+            }
+            blocks.push({
+                type: blockType,
+                data: bytes.subarray(offset, offset + blockLen)
+            });
+            offset += blockLen;
+        }
+
+        const audioFrames = bytes.subarray(offset);
+        const encoder = new TextEncoder();
+        const decoder = new TextDecoder('utf-8');
+
+        let vendorBytes = encoder.encode('Cloudmusic_Downloader');
+        let comments = [];
+        const vorbisIdx = blocks.findIndex(b => b.type === 4);
+
+        if (vorbisIdx !== -1) {
+            const vc = blocks[vorbisIdx].data;
+            let pos = 0;
+            if (vc.length >= 8) {
+                const vendorLen = readUint32LE(vc, pos);
+                pos += 4;
+                if (pos + vendorLen + 4 <= vc.length) {
+                    vendorBytes = vc.slice(pos, pos + vendorLen);
+                    pos += vendorLen;
+                    const count = readUint32LE(vc, pos);
+                    pos += 4;
+                    for (let i = 0; i < count && pos + 4 <= vc.length; i++) {
+                        const len = readUint32LE(vc, pos);
+                        pos += 4;
+                        if (pos + len > vc.length) break;
+                        const entry = decoder.decode(vc.subarray(pos, pos + len));
+                        pos += len;
+                        const upper = entry.toUpperCase();
+                        if (!upper.startsWith('LYRICS=') && !upper.startsWith('UNSYNCEDLYRICS=')) {
+                            comments.push(entry);
+                        }
+                    }
+                }
+            }
+        }
+
+        const hasKey = (k) => comments.some(c => c.toUpperCase().startsWith(`${k}=`));
+        if (meta.title && !hasKey('TITLE')) comments.push(`TITLE=${meta.title}`);
+        if (meta.artist && !hasKey('ARTIST')) comments.push(`ARTIST=${meta.artist}`);
+        comments.push(`LYRICS=${lyricsText}`);
+
+        const newVorbisData = buildVorbisCommentPayload(vendorBytes, comments);
+        if (newVorbisData.length > 0xffffff) {
+            return blob; // 超过 FLAC 单块 16MB 限制
+        }
+
+        if (vorbisIdx !== -1) {
+            blocks[vorbisIdx].data = newVorbisData;
+        } else {
+            // 插在 STREAMINFO（第 0 块）之后
+            blocks.splice(Math.min(1, blocks.length), 0, { type: 4, data: newVorbisData });
+        }
+
+        let totalSize = 4 + audioFrames.length;
+        for (const b of blocks) {
+            totalSize += 4 + b.data.length;
+        }
+
+        const out = new Uint8Array(totalSize);
+        out[0] = 0x66; out[1] = 0x4c; out[2] = 0x61; out[3] = 0x43;
+        let outPos = 4;
+        blocks.forEach((b, idx) => {
+            const lastFlag = idx === blocks.length - 1 ? 0x80 : 0x00;
+            const len = b.data.length;
+            out[outPos] = lastFlag | (b.type & 0x7f);
+            out[outPos + 1] = (len >>> 16) & 0xff;
+            out[outPos + 2] = (len >>> 8) & 0xff;
+            out[outPos + 3] = len & 0xff;
+            outPos += 4;
+            out.set(b.data, outPos);
+            outPos += len;
+        });
+        out.set(audioFrames, outPos);
+
+        return new Blob([out], { type: 'audio/flac' });
+    } catch (_) {
+        return blob;
+    }
+}
+
+async function prepareSongDownloadAssets(songId, br, meta = {}) {
+    const { blob: rawBlob, ext, audioUrl } = await fetchAudioBlob(songId, br);
+    let finalBlob = rawBlob;
+    let lrcText = '';
+
+    const needLyric = (ext === 'flac' && uiPrefs.embedFlacLyrics) || uiPrefs.downloadLrcFile;
+    if (needLyric) {
+        lrcText = await fetchSongLyric(songId);
+        if (ext === 'flac' && uiPrefs.embedFlacLyrics && lrcText) {
+            finalBlob = await embedLyricsIntoFlac(rawBlob, lrcText, meta);
+        }
+    }
+
+    return {
+        blob: finalBlob,
+        ext,
+        audioUrl,
+        lrcText: uiPrefs.downloadLrcFile ? lrcText : ''
+    };
+}
+
+// =======================
 // 5. 视图显隐、骨架屏与底部操作坞
 // =======================
 function showResultsCard(show) {
@@ -935,15 +1199,31 @@ async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl) {
     notifyIsland('info', `正在解析并下载：${fileNameOrigin}`, 0);
 
     try {
-        const { blob, ext } = await fetchAudioBlob(songId, br);
-        const filename = `${safeFileName(fileNameOrigin)}.${ext}`;
+        const songMeta = allSongsMap[String(songId)] || {};
+        const { blob, ext, lrcText } = await prepareSongDownloadAssets(songId, br, {
+            title: songMeta.title,
+            artist: songMeta.artist
+        });
+        const baseName = safeFileName(fileNameOrigin);
+        const filename = `${baseName}.${ext}`;
         const link = document.createElement('a');
         link.href = URL.createObjectURL(blob);
         link.download = filename;
         link.click();
         setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 
-        notifyIsland('success', `下载完成：${filename}`, 2600);
+        if (lrcText) {
+            const lrcBlob = new Blob([lrcText], { type: 'text/plain;charset=utf-8' });
+            const lrcLink = document.createElement('a');
+            lrcLink.href = URL.createObjectURL(lrcBlob);
+            lrcLink.download = `${baseName}.lrc`;
+            setTimeout(() => {
+                lrcLink.click();
+                setTimeout(() => URL.revokeObjectURL(lrcLink.href), 5000);
+            }, 250);
+        }
+
+        notifyIsland('success', `下载完成：${filename}${lrcText ? ' + .lrc' : ''}`, 2600);
         if (btnEl) {
             btnEl.className = 'download-btn tactile w-8 h-8 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center shadow';
             btnEl.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>';
@@ -993,8 +1273,13 @@ async function downloadSelectedSongs() {
             showIslandProgress(true, pctBefore, song.name, `正在下载 ${i + 1}/${total} · ${getQualityLabel()}`, song.cover);
 
             try {
-                const { blob, ext } = await fetchAudioBlob(song.id, br);
-                zip.file(`${safeFileName(song.name)}.${ext}`, blob);
+                const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
+                    title: song.title,
+                    artist: song.artist
+                });
+                const baseName = safeFileName(song.name);
+                zip.file(`${baseName}.${ext}`, blob);
+                if (lrcText) zip.file(`${baseName}.lrc`, lrcText);
                 successCount++;
             } catch (_) {
                 // 单首解析失败时跳过
@@ -1073,13 +1358,19 @@ async function downloadSelectedPlaylists() {
             for (const song of allSongs) {
                 if (cancelDownloadFlag) break;
                 songIdx++;
-                const songName = song.name + ' - ' + (song.ar ? song.ar.map(a => a.name).join(',') : '');
+                const artists = song.ar ? song.ar.map(a => a.name).join(',') : '';
+                const songName = artists ? `${song.name} - ${artists}` : song.name;
                 const cover = resolveSongCover(song);
                 const percent = Math.round(((playlistIdx - 1) / totalPlaylists) * 100 + (songIdx / Math.max(allSongs.length, 1)) * (100 / totalPlaylists));
                 showIslandProgress(true, percent, playlistName, `曲目 ${songIdx}/${allSongs.length} · 歌单 ${playlistIdx}/${totalPlaylists}`, cover);
                 try {
-                    const { blob, ext } = await fetchAudioBlob(song.id, br);
-                    playlistZip.file(`${safeFileName(songName)}.${ext}`, blob);
+                    const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
+                        title: song.name,
+                        artist: artists
+                    });
+                    const baseName = safeFileName(songName);
+                    playlistZip.file(`${baseName}.${ext}`, blob);
+                    if (lrcText) playlistZip.file(`${baseName}.lrc`, lrcText);
                 } catch (_) {}
             }
             if (cancelDownloadFlag) break;
@@ -1380,6 +1671,54 @@ async function testApiConnection() {
     renderApiTestStatus(lines.join('<br>'), hasError ? 'warn' : 'success');
 }
 
+function renderQualityDropdownMenu() {
+    const select = document.getElementById('quality-select');
+    const menu = document.getElementById('quality-dropdown-menu');
+    const labelEl = document.getElementById('quality-dropdown-label');
+    if (!select || !menu) return;
+
+    const currentVal = String(select.value);
+    const options = Array.from(select.options);
+    const activeOpt = options.find(o => o.value === currentVal) || options[0];
+    if (labelEl && activeOpt) labelEl.textContent = activeOpt.textContent;
+
+    menu.innerHTML = options.map(opt => {
+        const active = opt.value === currentVal;
+        return `
+            <button type="button" role="option" aria-selected="${active}" data-quality="${opt.value}"
+                    class="quality-option w-full px-3 py-2 rounded-[11px] text-left text-xs flex items-center justify-between gap-2 transition-colors ${active ? 'bg-white/20 text-white font-semibold' : 'text-cyan-50/85 hover:bg-white/12 hover:text-white'}">
+                <span>${escapeHtml(opt.textContent)}</span>
+                ${active ? '<span class="text-cyan-200 font-bold">✓</span>' : ''}
+            </button>
+        `;
+    }).join('');
+}
+
+function closeQualityDropdown() {
+    const menu = document.getElementById('quality-dropdown-menu');
+    const btn = document.getElementById('quality-dropdown-btn');
+    const arrow = document.getElementById('quality-dropdown-arrow');
+    if (!menu) return;
+    menu.classList.add('dropdown-closed');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (arrow) arrow.style.transform = 'rotate(0deg)';
+}
+
+function toggleQualityDropdown() {
+    const menu = document.getElementById('quality-dropdown-menu');
+    const btn = document.getElementById('quality-dropdown-btn');
+    const arrow = document.getElementById('quality-dropdown-arrow');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('dropdown-closed');
+    if (willOpen) {
+        menu.classList.remove('dropdown-closed');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+    } else {
+        closeQualityDropdown();
+    }
+}
+
 function initQualitySelect() {
     const select = document.getElementById('quality-select');
     if (!select || !appConfig?.quality) return;
@@ -1399,23 +1738,91 @@ function initQualitySelect() {
         const selected = Number(id) === Number(defaultQuality) ? ' selected' : '';
         return `<option value="${id}"${selected}>${label}</option>`;
     }).join('');
+    renderQualityDropdownMenu();
 }
 
 // =======================
-// 10. 轮换二次元背景与全局事件绑定
+// 9.5 灵动岛偏好设置弹窗（透明度 / 模糊度 / FLAC 内置歌词 / .lrc 导出）
 // =======================
+function openPrefsModal() {
+    const modal = document.getElementById('prefs-modal');
+    if (!modal) return;
+    applyUiPrefs();
+    document.body.classList.add('modal-open');
+    modal.classList.remove('modal-hidden');
+}
+
+function closePrefsModal() {
+    const modal = document.getElementById('prefs-modal');
+    if (!modal) return;
+    modal.classList.add('modal-hidden');
+    document.body.classList.remove('modal-open');
+}
+
+function initPrefsModal() {
+    const modal = document.getElementById('prefs-modal');
+    const alphaSlider = document.getElementById('prefs-alpha-slider');
+    const blurSlider = document.getElementById('prefs-blur-slider');
+    const flacSwitch = document.getElementById('toggle-flac-lyrics');
+    const lrcSwitch = document.getElementById('toggle-download-lrc');
+
+    if (alphaSlider) {
+        alphaSlider.addEventListener('input', () => {
+            uiPrefs.glassAlpha = Number(alphaSlider.value) / 100;
+            applyUiPrefs();
+            saveUiPrefs();
+        });
+    }
+    if (blurSlider) {
+        blurSlider.addEventListener('input', () => {
+            uiPrefs.glassBlur = Number(blurSlider.value);
+            applyUiPrefs();
+            saveUiPrefs();
+        });
+    }
+    if (flacSwitch) {
+        flacSwitch.addEventListener('click', () => {
+            uiPrefs.embedFlacLyrics = !uiPrefs.embedFlacLyrics;
+            applyUiPrefs();
+            saveUiPrefs();
+            notifyIsland('info', uiPrefs.embedFlacLyrics ? '已开启 FLAC 内置歌词' : '已关闭 FLAC 内置歌词', 1800);
+        });
+    }
+    if (lrcSwitch) {
+        lrcSwitch.addEventListener('click', () => {
+            uiPrefs.downloadLrcFile = !uiPrefs.downloadLrcFile;
+            applyUiPrefs();
+            saveUiPrefs();
+            notifyIsland('info', uiPrefs.downloadLrcFile ? '已开启同时下载 .lrc 歌词' : '已关闭单独下载 .lrc 歌词', 1800);
+        });
+    }
+
+    document.getElementById('close-prefs-modal-btn')?.addEventListener('click', closePrefsModal);
+    document.getElementById('done-prefs-btn')?.addEventListener('click', closePrefsModal);
+    document.getElementById('reset-prefs-btn')?.addEventListener('click', () => {
+        uiPrefs = { ...DEFAULT_UI_PREFS };
+        applyUiPrefs();
+        saveUiPrefs();
+        notifyIsland('info', '已恢复默认透明度与歌词设置', 2000);
+    });
+    if (modal) {
+        modal.addEventListener('click', (e) => {
+            if (e.target === modal) closePrefsModal();
+        });
+    }
+}
+
+// =======================
+// 10. 轮换二次元背景（单次请求，避免二次跳变）与全局事件绑定
+// =======================
+let bgRotateLocked = false;
 function rotateAnimeBackground() {
-    notifyIsland('info', '正在切换二次元背景...', 0);
+    if (bgRotateLocked) return;
+    bgRotateLocked = true;
     const nextUrl = `https://t.alcy.cc/ycy/?t=${Date.now()}`;
-    const img = new Image();
-    img.onload = () => {
-        document.body.style.backgroundImage = `url('${nextUrl}')`;
-        notifyIsland('success', '背景已切换', 1800);
-    };
-    img.onerror = () => {
-        notifyIsland('error', '背景加载失败，请稍后重试', 2600);
-    };
-    img.src = nextUrl;
+    document.body.style.backgroundImage = `url('${nextUrl}')`;
+    notifyIsland('success', '已切换二次元背景', 1600);
+    setTimeout(() => { bgRotateLocked = false; }, 900);
 }
 
 function bindEvents() {
@@ -1442,18 +1849,40 @@ function bindEvents() {
     });
     document.getElementById('search-btn').addEventListener('click', triggerSearch);
 
-    // 换背景
+    // 换背景（仅触发单次更换）
     document.getElementById('rotate-bg-btn').addEventListener('click', rotateAnimeBackground);
+
+    // 自定义圆角毛玻璃音质下拉
+    const qualityBtn = document.getElementById('quality-dropdown-btn');
+    const qualityMenu = document.getElementById('quality-dropdown-menu');
+    qualityBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        toggleQualityDropdown();
+    });
+    qualityMenu.addEventListener('click', (e) => {
+        const optBtn = e.target.closest('.quality-option');
+        if (!optBtn) return;
+        const val = optBtn.dataset.quality;
+        const select = document.getElementById('quality-select');
+        if (select.value !== val) {
+            select.value = val;
+            renderQualityDropdownMenu();
+            updateApiStatusIndicator();
+            updateActionDock();
+            notifyIsland('info', `音质已切换为 ${getQualityLabel()}`, 1800);
+        }
+        closeQualityDropdown();
+    });
+    document.addEventListener('click', (e) => {
+        if (!e.target.closest('#quality-dropdown')) {
+            closeQualityDropdown();
+        }
+    });
 
     // 工具栏按钮
     document.getElementById('back-btn').addEventListener('click', backHandler);
     document.getElementById('select-page-btn').addEventListener('click', selectPageHandler);
     document.getElementById('select-all-btn').addEventListener('click', selectAllHandler);
-    document.getElementById('quality-select').addEventListener('change', () => {
-        updateApiStatusIndicator();
-        updateActionDock();
-        notifyIsland('info', `音质已切换为 ${getQualityLabel()}`, 1800);
-    });
 
     // 底部操作坞清空
     document.getElementById('dock-clear-btn').addEventListener('click', () => {
@@ -1465,10 +1894,10 @@ function bindEvents() {
         notifyIsland('info', '已清空选择', 1500);
     });
 
-    // 灵动岛点击与取消下载
+    // 灵动岛单击打开透明度与歌词偏好设置（非 API 设置）
     document.getElementById('dynamic-island').addEventListener('click', (e) => {
         if (e.target.closest('#island-cancel-btn')) return;
-        if (!isDownloading) openApiSettingsModal();
+        if (!isDownloading) openPrefsModal();
     });
     document.getElementById('island-cancel-btn').addEventListener('click', (e) => {
         e.stopPropagation();
@@ -1522,15 +1951,18 @@ function bindEvents() {
     });
 
     // API 设置弹窗事件
-    const modal = document.getElementById('api-settings-modal');
+    const apiModal = document.getElementById('api-settings-modal');
+    const prefsModal = document.getElementById('prefs-modal');
     document.getElementById('api-settings-btn').addEventListener('click', () => openApiSettingsModal());
     document.getElementById('close-api-modal-btn').addEventListener('click', closeApiSettingsModal);
-    modal.addEventListener('click', (e) => {
-        if (e.target === modal) closeApiSettingsModal();
+    apiModal.addEventListener('click', (e) => {
+        if (e.target === apiModal) closeApiSettingsModal();
     });
     document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && !modal.classList.contains('modal-hidden')) {
-            closeApiSettingsModal();
+        if (e.key === 'Escape') {
+            closeQualityDropdown();
+            if (apiModal && !apiModal.classList.contains('modal-hidden')) closeApiSettingsModal();
+            if (prefsModal && !prefsModal.classList.contains('modal-hidden')) closePrefsModal();
         }
     });
     document.getElementById('test-api-btn').addEventListener('click', testApiConnection);
@@ -1567,7 +1999,10 @@ function bindEvents() {
 }
 
 // 启动初始化
+loadUiPrefs();
+applyUiPrefs();
 initQualitySelect();
 refreshApiConfig();
 initBottomPlayer();
+initPrefsModal();
 bindEvents();
