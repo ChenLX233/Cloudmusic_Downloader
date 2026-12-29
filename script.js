@@ -513,16 +513,18 @@ async function fetchAudioBlob(songId, br = 320) {
 }
 
 // =======================
-// 4.5 外观偏好、歌词获取与 FLAC 内置歌词写入
+// 4.5 外观偏好、歌词/封面获取与 MP3/FLAC 元数据内嵌
 // =======================
 const PREFS_STORAGE_KEY = 'cloudmusic_ui_prefs';
 const DEFAULT_UI_PREFS = {
     glassAlpha: 0.45,
     glassBlur: 16,
+    embedCover: true,
     embedFlacLyrics: true,
     downloadLrcFile: false
 };
 let uiPrefs = { ...DEFAULT_UI_PREFS };
+const coverBytesCache = new Map(); // high-res cover URL -> { bytes, mime, width, height, depth }
 
 function loadUiPrefs() {
     try {
@@ -539,6 +541,9 @@ function loadUiPrefs() {
             glassBlur: Number.isFinite(Number(parsed.glassBlur))
                 ? Math.max(0, Math.min(32, Number(parsed.glassBlur)))
                 : DEFAULT_UI_PREFS.glassBlur,
+            embedCover: typeof parsed.embedCover === 'boolean'
+                ? parsed.embedCover
+                : DEFAULT_UI_PREFS.embedCover,
             embedFlacLyrics: typeof parsed.embedFlacLyrics === 'boolean'
                 ? parsed.embedFlacLyrics
                 : DEFAULT_UI_PREFS.embedFlacLyrics,
@@ -596,6 +601,7 @@ function applyUiPrefs() {
     const alphaVal = document.getElementById('prefs-alpha-val');
     const blurSlider = document.getElementById('prefs-blur-slider');
     const blurVal = document.getElementById('prefs-blur-val');
+    const coverSwitch = document.getElementById('toggle-embed-cover');
     const flacSwitch = document.getElementById('toggle-flac-lyrics');
     const lrcSwitch = document.getElementById('toggle-download-lrc');
 
@@ -603,6 +609,7 @@ function applyUiPrefs() {
     if (alphaVal) alphaVal.textContent = alpha.toFixed(2);
     if (blurSlider) blurSlider.value = String(blur);
     if (blurVal) blurVal.textContent = `${blur}px`;
+    if (coverSwitch) coverSwitch.setAttribute('aria-checked', String(uiPrefs.embedCover));
     if (flacSwitch) flacSwitch.setAttribute('aria-checked', String(uiPrefs.embedFlacLyrics));
     if (lrcSwitch) lrcSwitch.setAttribute('aria-checked', String(uiPrefs.downloadLrcFile));
 }
@@ -635,6 +642,133 @@ async function fetchSongLyric(songId) {
     return '';
 }
 
+function resolveHighResCoverUrl(coverUrl) {
+    if (!coverUrl || coverUrl === DEFAULT_COVER || String(coverUrl).includes('5639395138885805')) {
+        return '';
+    }
+    const httpsUrl = upgradeToHttps(String(coverUrl).trim());
+    if (!httpsUrl.startsWith('https://') && !httpsUrl.startsWith('http://')) {
+        return '';
+    }
+    if (/([?&])param=\d+y\d+/i.test(httpsUrl)) {
+        return httpsUrl.replace(/([?&])param=\d+y\d+/i, '$1param=800y800');
+    }
+    try {
+        const parsed = new URL(httpsUrl);
+        if (parsed.hostname.endsWith('music.126.net') && !parsed.searchParams.has('param')) {
+            parsed.searchParams.set('param', '800y800');
+            return parsed.toString();
+        }
+    } catch (_) {}
+    return httpsUrl;
+}
+
+function parseCoverImageInfo(bytes) {
+    if (!bytes || bytes.length < 32) return null;
+    // JPEG: FF D8 FF
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+        let width = 0;
+        let height = 0;
+        let depth = 24;
+        let pos = 2;
+        while (pos + 4 < bytes.length) {
+            while (pos < bytes.length && bytes[pos] !== 0xff) pos++;
+            while (pos < bytes.length && bytes[pos] === 0xff) pos++;
+            if (pos >= bytes.length) break;
+            const marker = bytes[pos++];
+            if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+            if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd8)) continue;
+            if (pos + 2 > bytes.length) break;
+            const segLen = (bytes[pos] << 8) | bytes[pos + 1];
+            if (segLen < 2 || pos + segLen > bytes.length) break;
+            const isSof =
+                (marker >= 0xc0 && marker <= 0xc3) ||
+                (marker >= 0xc5 && marker <= 0xc7) ||
+                (marker >= 0xc9 && marker <= 0xcb) ||
+                (marker >= 0xcd && marker <= 0xcf);
+            if (isSof && segLen >= 8) {
+                const precision = bytes[pos + 2];
+                height = (bytes[pos + 3] << 8) | bytes[pos + 4];
+                width = (bytes[pos + 5] << 8) | bytes[pos + 6];
+                const components = bytes[pos + 7];
+                if (precision > 0 && components > 0) depth = precision * components;
+                break;
+            }
+            pos += segLen;
+        }
+        return { bytes, mime: 'image/jpeg', width, height, depth };
+    }
+    // PNG: 89 50 4E 47 0D 0A 1A 0A
+    if (
+        bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+        bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a
+    ) {
+        const width = readUint32BE(bytes, 16);
+        const height = readUint32BE(bytes, 20);
+        const bitDepth = bytes[24] || 8;
+        const colorType = bytes[25];
+        const channelsByColorType = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 };
+        const depth = (channelsByColorType[colorType] || 3) * bitDepth;
+        return { bytes, mime: 'image/png', width, height, depth };
+    }
+    return null;
+}
+
+async function fetchCoverImageData(songId, rawCoverUrl = '') {
+    let coverUrl = resolveHighResCoverUrl(rawCoverUrl);
+
+    if (!coverUrl && cloudApi && songId) {
+        try {
+            const data = await fetchWithRetry(`${cloudApi}/song/detail?ids=${encodeURIComponent(songId)}`);
+            coverUrl = resolveHighResCoverUrl(data?.songs?.[0]?.al?.picUrl || '');
+        } catch (_) {}
+    }
+    if (!coverUrl && metingApi && songId) {
+        try {
+            const infoUrl = applyProxy(buildMetingUrl({ server: 'netease', type: 'song', id: songId }));
+            const controller = new AbortController();
+            const timer = setTimeout(() => controller.abort(), 8000);
+            const resp = await fetch(infoUrl, { signal: controller.signal });
+            clearTimeout(timer);
+            if (resp.ok) {
+                const parsed = await resp.json();
+                const pic = Array.isArray(parsed) ? parsed[0]?.pic : parsed?.pic;
+                coverUrl = resolveHighResCoverUrl(pic || '');
+            }
+        } catch (_) {}
+    }
+    if (!coverUrl) return null;
+
+    if (coverBytesCache.has(coverUrl)) {
+        return coverBytesCache.get(coverUrl);
+    }
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+        const resp = await fetch(applyProxy(coverUrl), {
+            method: 'GET',
+            redirect: 'follow',
+            referrerPolicy: 'no-referrer',
+            signal: controller.signal
+        });
+        clearTimeout(timer);
+        if (!resp.ok) return null;
+        const bytes = new Uint8Array(await resp.arrayBuffer());
+        if (bytes.length < 32 || bytes.length > 10 * 1024 * 1024) return null;
+        const info = parseCoverImageInfo(bytes);
+        if (!info) return null;
+        if (coverBytesCache.size >= 50) {
+            const firstKey = coverBytesCache.keys().next().value;
+            if (firstKey !== undefined) coverBytesCache.delete(firstKey);
+        }
+        coverBytesCache.set(coverUrl, info);
+        return info;
+    } catch (_) {
+        return null;
+    }
+}
+
 function readUint32LE(bytes, offset) {
     return (
         (bytes[offset]) |
@@ -649,6 +783,29 @@ function writeUint32LE(out, offset, value) {
     out[offset + 1] = (value >>> 8) & 0xff;
     out[offset + 2] = (value >>> 16) & 0xff;
     out[offset + 3] = (value >>> 24) & 0xff;
+}
+
+function readUint32BE(bytes, offset) {
+    return (
+        (bytes[offset] << 24) |
+        (bytes[offset + 1] << 16) |
+        (bytes[offset + 2] << 8) |
+        bytes[offset + 3]
+    ) >>> 0;
+}
+
+function writeUint32BE(out, offset, value) {
+    out[offset] = (value >>> 24) & 0xff;
+    out[offset + 1] = (value >>> 16) & 0xff;
+    out[offset + 2] = (value >>> 8) & 0xff;
+    out[offset + 3] = value & 0xff;
+}
+
+function writeSyncsafeUint32(out, offset, value) {
+    out[offset] = (value >>> 21) & 0x7f;
+    out[offset + 1] = (value >>> 14) & 0x7f;
+    out[offset + 2] = (value >>> 7) & 0x7f;
+    out[offset + 3] = value & 0x7f;
 }
 
 function buildVorbisCommentPayload(vendorBytes, comments) {
@@ -675,17 +832,47 @@ function buildVorbisCommentPayload(vendorBytes, comments) {
     return payload;
 }
 
+function buildFlacPicturePayload(cover) {
+    const encoder = new TextEncoder();
+    const mimeBytes = encoder.encode(cover.mime);
+    const totalLen = 32 + mimeBytes.length + cover.bytes.length;
+    const payload = new Uint8Array(totalLen);
+    let pos = 0;
+    writeUint32BE(payload, pos, 3); // 3 = Cover (front)
+    pos += 4;
+    writeUint32BE(payload, pos, mimeBytes.length);
+    pos += 4;
+    payload.set(mimeBytes, pos);
+    pos += mimeBytes.length;
+    writeUint32BE(payload, pos, 0); // Description length = 0
+    pos += 4;
+    writeUint32BE(payload, pos, cover.width || 0);
+    pos += 4;
+    writeUint32BE(payload, pos, cover.height || 0);
+    pos += 4;
+    writeUint32BE(payload, pos, cover.depth || 24);
+    pos += 4;
+    writeUint32BE(payload, pos, 0); // Indexed colors = 0
+    pos += 4;
+    writeUint32BE(payload, pos, cover.bytes.length);
+    pos += 4;
+    payload.set(cover.bytes, pos);
+    return payload;
+}
+
 /**
- * 将 LRC 歌词作为 Vorbis Comment (LYRICS) 写入 FLAC 二进制元数据块
+ * 单次扫描将歌词（Vorbis Comment LYRICS）、基础标签与专辑封面（METADATA_BLOCK_PICTURE）写入 FLAC
  */
-async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
-    if (!lyricsText) return blob;
+async function embedMetadataIntoFlac(blob, { lyrics = '', title = '', artist = '', album = '', cover = null } = {}) {
+    if (!lyrics && !cover) {
+        return { blob, lyricsEmbedded: false, coverEmbedded: false };
+    }
     try {
         const buffer = await blob.arrayBuffer();
         const bytes = new Uint8Array(buffer);
         // 检查 FLAC 魔数 "fLaC"
         if (bytes.length < 8 || bytes[0] !== 0x66 || bytes[1] !== 0x4c || bytes[2] !== 0x61 || bytes[3] !== 0x43) {
-            return blob;
+            return { blob, lyricsEmbedded: false, coverEmbedded: false };
         }
 
         const blocks = [];
@@ -698,7 +885,7 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
             const blockLen = (bytes[offset + 1] << 16) | (bytes[offset + 2] << 8) | bytes[offset + 3];
             offset += 4;
             if (offset + blockLen > bytes.length) {
-                return blob; // 元数据损坏，保持原文件不变
+                return { blob, lyricsEmbedded: false, coverEmbedded: false };
             }
             blocks.push({
                 type: blockType,
@@ -707,13 +894,17 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
             offset += blockLen;
         }
         if (!isLast || blocks.length === 0) {
-            return blob;
+            return { blob, lyricsEmbedded: false, coverEmbedded: false };
         }
 
         const audioFrames = bytes.subarray(offset);
         const encoder = new TextEncoder();
         const decoder = new TextDecoder('utf-8');
+        let lyricsEmbedded = false;
+        let coverEmbedded = false;
+        let modified = false;
 
+        // 1. 写入 / 更新 VORBIS_COMMENT (type = 4)
         let vendorBytes = encoder.encode('Cloudmusic_Downloader');
         let comments = [];
         const vorbisIdx = blocks.findIndex(b => b.type === 4);
@@ -736,30 +927,62 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
                         const entry = decoder.decode(vc.subarray(pos, pos + len));
                         pos += len;
                         const upper = entry.toUpperCase();
-                        if (!upper.startsWith('LYRICS=') && !upper.startsWith('UNSYNCEDLYRICS=')) {
-                            comments.push(entry);
+                        if (lyrics && (upper.startsWith('LYRICS=') || upper.startsWith('UNSYNCEDLYRICS='))) {
+                            continue;
                         }
+                        comments.push(entry);
                     }
                 }
             }
         }
 
         const hasKey = (k) => comments.some(c => c.toUpperCase().startsWith(`${k}=`));
-        if (meta.title && !hasKey('TITLE')) comments.push(`TITLE=${meta.title}`);
-        if (meta.artist && !hasKey('ARTIST')) comments.push(`ARTIST=${meta.artist}`);
-        if (meta.album && !hasKey('ALBUM')) comments.push(`ALBUM=${meta.album}`);
-        comments.push(`LYRICS=${lyricsText}`);
-
-        const newVorbisData = buildVorbisCommentPayload(vendorBytes, comments);
-        if (newVorbisData.length > 0xffffff) {
-            return blob; // 超过 FLAC 单块 16MB 限制
+        let commentsChanged = false;
+        if (title && !hasKey('TITLE')) { comments.push(`TITLE=${title}`); commentsChanged = true; }
+        if (artist && !hasKey('ARTIST')) { comments.push(`ARTIST=${artist}`); commentsChanged = true; }
+        if (album && !hasKey('ALBUM')) { comments.push(`ALBUM=${album}`); commentsChanged = true; }
+        if (lyrics) {
+            comments.push(`LYRICS=${lyrics}`);
+            commentsChanged = true;
+            lyricsEmbedded = true;
         }
 
-        if (vorbisIdx !== -1) {
-            blocks[vorbisIdx].data = newVorbisData;
-        } else {
-            // 插在 STREAMINFO（第 0 块）之后
-            blocks.splice(Math.min(1, blocks.length), 0, { type: 4, data: newVorbisData });
+        if (commentsChanged) {
+            const newVorbisData = buildVorbisCommentPayload(vendorBytes, comments);
+            if (newVorbisData.length <= 0xffffff) {
+                if (vorbisIdx !== -1) {
+                    blocks[vorbisIdx].data = newVorbisData;
+                } else {
+                    blocks.splice(Math.min(1, blocks.length), 0, { type: 4, data: newVorbisData });
+                }
+                modified = true;
+            } else {
+                lyricsEmbedded = false;
+            }
+        }
+
+        // 2. 写入 / 更新 METADATA_BLOCK_PICTURE (type = 6, Front Cover = 3)
+        if (cover && cover.bytes && cover.mime) {
+            const picPayload = buildFlacPicturePayload(cover);
+            if (picPayload.length <= 0xffffff) {
+                const frontPicIdx = blocks.findIndex(
+                    b => b.type === 6 && b.data.length >= 4 && readUint32BE(b.data, 0) === 3
+                );
+                if (frontPicIdx !== -1) {
+                    blocks[frontPicIdx].data = picPayload;
+                } else {
+                    // 插在末尾 PADDING（type = 1）之前，保持标准布局
+                    const padIdx = blocks.findIndex(b => b.type === 1);
+                    const insertPos = padIdx !== -1 ? padIdx : blocks.length;
+                    blocks.splice(insertPos, 0, { type: 6, data: picPayload });
+                }
+                coverEmbedded = true;
+                modified = true;
+            }
+        }
+
+        if (!modified) {
+            return { blob, lyricsEmbedded: false, coverEmbedded: false };
         }
 
         let totalSize = 4 + audioFrames.length;
@@ -783,28 +1006,179 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
         });
         out.set(audioFrames, outPos);
 
-        return new Blob([out], { type: 'audio/flac' });
+        return {
+            blob: new Blob([out], { type: 'audio/flac' }),
+            lyricsEmbedded,
+            coverEmbedded
+        };
     } catch (_) {
-        return blob;
+        return { blob, lyricsEmbedded: false, coverEmbedded: false };
+    }
+}
+
+function encodeUtf16LeWithBom(str) {
+    const out = new Uint8Array(2 + str.length * 2);
+    out[0] = 0xff;
+    out[1] = 0xfe;
+    for (let i = 0; i < str.length; i++) {
+        const code = str.charCodeAt(i);
+        out[2 + i * 2] = code & 0xff;
+        out[3 + i * 2] = (code >>> 8) & 0xff;
+    }
+    return out;
+}
+
+function buildId3v23Frame(frameId, payload) {
+    const frame = new Uint8Array(10 + payload.length);
+    for (let i = 0; i < 4; i++) {
+        frame[i] = frameId.charCodeAt(i) & 0x7f;
+    }
+    writeUint32BE(frame, 4, payload.length);
+    frame[8] = 0x00;
+    frame[9] = 0x00;
+    frame.set(payload, 10);
+    return frame;
+}
+
+function buildId3v23TextFrame(frameId, text) {
+    const encoded = encodeUtf16LeWithBom(String(text));
+    const payload = new Uint8Array(1 + encoded.length);
+    payload[0] = 0x01; // UTF-16 with BOM
+    payload.set(encoded, 1);
+    return buildId3v23Frame(frameId, payload);
+}
+
+function buildId3v23ApicFrame(cover) {
+    const encoder = new TextEncoder();
+    const mimeBytes = encoder.encode(cover.mime);
+    // [encoding=0x00 (Latin-1)] [mime ASCII] [0x00] [picType=0x03 (Front Cover)] [desc=0x00] [image bytes]
+    const payload = new Uint8Array(1 + mimeBytes.length + 1 + 1 + 1 + cover.bytes.length);
+    let pos = 0;
+    payload[pos++] = 0x00;
+    payload.set(mimeBytes, pos);
+    pos += mimeBytes.length;
+    payload[pos++] = 0x00;
+    payload[pos++] = 0x03;
+    payload[pos++] = 0x00;
+    payload.set(cover.bytes, pos);
+    return buildId3v23Frame('APIC', payload);
+}
+
+/**
+ * 将基础标签（TIT2 / TPE1 / TALB）与专辑封面（APIC）以标准 ID3v2.3.0 格式写入 MP3
+ */
+async function embedMetadataIntoMp3(blob, { title = '', artist = '', album = '', cover = null } = {}) {
+    if (!cover || !cover.bytes || !cover.mime) {
+        return { blob, coverEmbedded: false };
+    }
+    try {
+        const buffer = await blob.arrayBuffer();
+        const bytes = new Uint8Array(buffer);
+        if (bytes.length < 16) {
+            return { blob, coverEmbedded: false };
+        }
+
+        // 跳过文件开头的既有 ID3v2 标签，保留完整 MPEG 音频帧与尾部数据
+        let audioOffset = 0;
+        while (
+            audioOffset + 10 <= bytes.length &&
+            bytes[audioOffset] === 0x49 &&
+            bytes[audioOffset + 1] === 0x44 &&
+            bytes[audioOffset + 2] === 0x33 &&
+            bytes[audioOffset + 3] <= 4 &&
+            bytes[audioOffset + 4] !== 0xff &&
+            (bytes[audioOffset + 6] & 0x80) === 0 &&
+            (bytes[audioOffset + 7] & 0x80) === 0 &&
+            (bytes[audioOffset + 8] & 0x80) === 0 &&
+            (bytes[audioOffset + 9] & 0x80) === 0
+        ) {
+            const tagSize =
+                ((bytes[audioOffset + 6] & 0x7f) << 21) |
+                ((bytes[audioOffset + 7] & 0x7f) << 14) |
+                ((bytes[audioOffset + 8] & 0x7f) << 7) |
+                (bytes[audioOffset + 9] & 0x7f);
+            const hasFooter = bytes[audioOffset + 3] === 4 && (bytes[audioOffset + 5] & 0x10) !== 0;
+            const nextOffset = audioOffset + 10 + tagSize + (hasFooter ? 10 : 0);
+            if (nextOffset <= audioOffset || nextOffset >= bytes.length) {
+                return { blob, coverEmbedded: false };
+            }
+            audioOffset = nextOffset;
+        }
+
+        const frames = [];
+        if (title) frames.push(buildId3v23TextFrame('TIT2', title));
+        if (artist) frames.push(buildId3v23TextFrame('TPE1', artist));
+        if (album) frames.push(buildId3v23TextFrame('TALB', album));
+        frames.push(buildId3v23ApicFrame(cover));
+
+        let framesSize = 0;
+        for (const f of frames) framesSize += f.length;
+        if (framesSize > 0x0fffffff) {
+            return { blob, coverEmbedded: false };
+        }
+
+        const audioBytes = bytes.subarray(audioOffset);
+        const out = new Uint8Array(10 + framesSize + audioBytes.length);
+        out[0] = 0x49; out[1] = 0x44; out[2] = 0x33; // "ID3"
+        out[3] = 0x03; out[4] = 0x00;                // ID3v2.3.0
+        out[5] = 0x00;                               // Flags
+        writeSyncsafeUint32(out, 6, framesSize);
+
+        let pos = 10;
+        for (const f of frames) {
+            out.set(f, pos);
+            pos += f.length;
+        }
+        out.set(audioBytes, pos);
+
+        return {
+            blob: new Blob([out], { type: 'audio/mpeg' }),
+            coverEmbedded: true
+        };
+    } catch (_) {
+        return { blob, coverEmbedded: false };
     }
 }
 
 async function prepareSongDownloadAssets(songId, br, meta = {}) {
+    // 封面与音频并行拉取，几乎不增加额外等待时间
+    const coverPromise = uiPrefs.embedCover
+        ? fetchCoverImageData(songId, meta.cover)
+        : Promise.resolve(null);
+
     const { blob: rawBlob, ext, audioUrl } = await fetchAudioBlob(songId, br);
     let finalBlob = rawBlob;
     let lrcText = '';
     let lyricsEmbedded = false;
+    let coverEmbedded = false;
 
     const needLyric = (ext === 'flac' && uiPrefs.embedFlacLyrics) || uiPrefs.downloadLrcFile;
-    if (needLyric) {
-        lrcText = await fetchSongLyric(songId);
-        if (ext === 'flac' && uiPrefs.embedFlacLyrics && lrcText) {
-            const embeddedBlob = await embedLyricsIntoFlac(rawBlob, lrcText, meta);
-            if (embeddedBlob !== rawBlob) {
-                finalBlob = embeddedBlob;
-                lyricsEmbedded = true;
-            }
-        }
+    const [fetchedLyric, coverData] = await Promise.all([
+        needLyric ? fetchSongLyric(songId) : Promise.resolve(''),
+        (ext === 'flac' || ext === 'mp3') ? coverPromise : Promise.resolve(null)
+    ]);
+    lrcText = fetchedLyric;
+
+    if (ext === 'flac') {
+        const res = await embedMetadataIntoFlac(rawBlob, {
+            lyrics: uiPrefs.embedFlacLyrics ? lrcText : '',
+            title: meta.title || '',
+            artist: meta.artist || '',
+            album: meta.album || '',
+            cover: coverData
+        });
+        finalBlob = res.blob;
+        lyricsEmbedded = res.lyricsEmbedded;
+        coverEmbedded = res.coverEmbedded;
+    } else if (ext === 'mp3' && coverData) {
+        const res = await embedMetadataIntoMp3(rawBlob, {
+            title: meta.title || '',
+            artist: meta.artist || '',
+            album: meta.album || '',
+            cover: coverData
+        });
+        finalBlob = res.blob;
+        coverEmbedded = res.coverEmbedded;
     }
 
     return {
@@ -812,7 +1186,8 @@ async function prepareSongDownloadAssets(songId, br, meta = {}) {
         ext,
         audioUrl,
         lrcText: uiPrefs.downloadLrcFile ? lrcText : '',
-        lyricsEmbedded
+        lyricsEmbedded,
+        coverEmbedded
     };
 }
 
@@ -1328,11 +1703,13 @@ async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl, overrideBr
     notifyIsland('info', `正在下载（${getQualityShortLabelById(br)}）：${fileNameOrigin}`, 0);
 
     try {
-        const songMeta = allSongsMap[String(songId)] || {};
-        const { blob, ext, lrcText, lyricsEmbedded } = await prepareSongDownloadAssets(songId, br, {
+        const songMeta = allSongsMap[String(songId)]
+            || (currentPlayingSong && currentPlayingSong.id === String(songId) ? currentPlayingSong : {});
+        const { blob, ext, lrcText, lyricsEmbedded, coverEmbedded } = await prepareSongDownloadAssets(songId, br, {
             title: songMeta.title,
             artist: songMeta.artist,
-            album: songMeta.album
+            album: songMeta.album,
+            cover: songMeta.cover
         });
         const baseName = safeFileName(fileNameOrigin);
         const filename = `${baseName}.${ext}`;
@@ -1353,7 +1730,11 @@ async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl, overrideBr
             }, 250);
         }
 
-        notifyIsland('success', `下载完成：${filename}${lyricsEmbedded ? '（已内嵌歌词）' : ''}${lrcText ? ' + .lrc' : ''}`, 2800);
+        const embeddedTags = [];
+        if (lyricsEmbedded) embeddedTags.push('歌词');
+        if (coverEmbedded) embeddedTags.push('封面');
+        const embeddedSuffix = embeddedTags.length ? `（已内嵌${embeddedTags.join('、')}）` : '';
+        notifyIsland('success', `下载完成：${filename}${embeddedSuffix}${lrcText ? ' + .lrc' : ''}`, 2800);
         if (btnEl) {
             btnEl.className = 'download-btn tactile w-8 h-8 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center shadow';
             btnEl.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>';
@@ -1406,7 +1787,8 @@ async function downloadSelectedSongs() {
                 const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
                     title: song.title,
                     artist: song.artist,
-                    album: song.album
+                    album: song.album,
+                    cover: song.cover
                 });
                 const baseName = safeFileName(song.name);
                 zip.file(`${baseName}.${ext}`, blob);
@@ -1498,7 +1880,8 @@ async function downloadSelectedPlaylists() {
                     const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
                         title: song.name,
                         artist: artists,
-                        album: song?.al?.name || song?.album?.name || ''
+                        album: song?.al?.name || song?.album?.name || '',
+                        cover
                     });
                     const baseName = safeFileName(songName);
                     playlistZip.file(`${baseName}.${ext}`, blob);
@@ -1760,6 +2143,7 @@ async function openSongPreview(songId) {
             id: String(songId),
             title: song?.title || '未知歌曲',
             artist: song?.artist || '未知歌手',
+            album: song?.album || '',
             cover: song?.cover || DEFAULT_COVER
         };
 
@@ -2029,6 +2413,7 @@ function initPrefsModal() {
     const modal = document.getElementById('prefs-modal');
     const alphaSlider = document.getElementById('prefs-alpha-slider');
     const blurSlider = document.getElementById('prefs-blur-slider');
+    const coverSwitch = document.getElementById('toggle-embed-cover');
     const flacSwitch = document.getElementById('toggle-flac-lyrics');
     const lrcSwitch = document.getElementById('toggle-download-lrc');
 
@@ -2045,6 +2430,14 @@ function initPrefsModal() {
     if (blurSlider) {
         blurSlider.addEventListener('input', handleSliderUpdate);
         blurSlider.addEventListener('change', handleSliderUpdate);
+    }
+    if (coverSwitch) {
+        coverSwitch.addEventListener('click', () => {
+            uiPrefs.embedCover = !uiPrefs.embedCover;
+            applyUiPrefs();
+            saveUiPrefs();
+            notifyIsland('info', uiPrefs.embedCover ? '已开启 MP3/FLAC 内嵌专辑封面' : '已关闭内嵌专辑封面', 1800);
+        });
     }
     if (flacSwitch) {
         flacSwitch.addEventListener('click', () => {
@@ -2069,7 +2462,7 @@ function initPrefsModal() {
         uiPrefs = { ...DEFAULT_UI_PREFS };
         applyUiPrefs();
         saveUiPrefs();
-        notifyIsland('info', '已恢复默认透明度与歌词设置', 2000);
+        notifyIsland('info', '已恢复默认透明度与下载偏好', 2000);
     });
     if (modal) {
         modal.addEventListener('click', (e) => {

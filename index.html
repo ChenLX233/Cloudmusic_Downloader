@@ -672,8 +672,15 @@
                 </div>
             </div>
 
-            <!-- 歌词下载与 FLAC 内嵌开关 -->
+            <!-- 封面、歌词下载与内嵌开关 -->
             <div class="space-y-3 pt-3 border-t border-white/15 text-xs">
+                <div class="flex items-center justify-between gap-3">
+                    <div>
+                        <div class="font-semibold text-white">内嵌专辑封面（MP3 / FLAC）</div>
+                        <p class="text-cyan-100/70 mt-0.5">下载 MP3 / FLAC 时自动写入高清封面与歌曲标签</p>
+                    </div>
+                    <button id="toggle-embed-cover" type="button" role="switch" aria-checked="true" class="toggle-switch" title="开关 MP3/FLAC 内嵌专辑封面"></button>
+                </div>
                 <div class="flex items-center justify-between gap-3">
                     <div>
                         <div class="font-semibold text-white">FLAC 内置歌词</div>
