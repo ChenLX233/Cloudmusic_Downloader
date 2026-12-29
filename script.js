@@ -423,16 +423,65 @@ async function resolveAudioUrl(songId, br = 320) {
     }
 }
 
-function detectAudioExtension(contentType, audioUrl, br) {
-    if (/flac/i.test(contentType)) return 'flac';
-    if (/mp3|mpeg/i.test(contentType)) return 'mp3';
-    if (/m4a|aac|mp4/i.test(contentType)) return 'm4a';
+async function detectAudioExtensionFromBlob(blob) {
+    try {
+        const headerBuf = await blob.slice(0, 16).arrayBuffer();
+        const bytes = new Uint8Array(headerBuf);
+        if (bytes.length >= 4) {
+            // "fLaC"
+            if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) {
+                return 'flac';
+            }
+            // "OggS"
+            if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) {
+                return 'ogg';
+            }
+            // "RIFF....WAVE"
+            if (
+                bytes.length >= 12 &&
+                bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+                bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45
+            ) {
+                return 'wav';
+            }
+            // MP4 / M4A: "....ftyp"
+            if (
+                bytes.length >= 8 &&
+                bytes[4] === 0x66 && bytes[5] === 0x74 && bytes[6] === 0x79 && bytes[7] === 0x70
+            ) {
+                return 'm4a';
+            }
+            // "ID3" or raw MPEG audio frame sync
+            if (
+                (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) ||
+                (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0 && (bytes[1] & 0x06) !== 0)
+            ) {
+                return 'mp3';
+            }
+        }
+    } catch (_) {}
+    return '';
+}
+
+function detectAudioExtension(contentType, audioUrl, br, magicExt = '') {
+    // 1. 优先依据真实二进制魔数判断（网易云 CDN 常把 .flac 标成 Content-Type: audio/mpeg）
+    if (magicExt) return magicExt;
+    // 2. 其次依据实际音频 URL 后缀判断
     try {
         const pathname = new URL(audioUrl).pathname.toLowerCase();
         if (pathname.endsWith('.flac')) return 'flac';
         if (pathname.endsWith('.m4a')) return 'm4a';
+        if (pathname.endsWith('.ogg')) return 'ogg';
+        if (pathname.endsWith('.wav')) return 'wav';
         if (pathname.endsWith('.mp3')) return 'mp3';
     } catch (_) {}
+    // 3. 再退回到 HTTP Content-Type
+    if (/flac/i.test(contentType)) return 'flac';
+    if (/mp3|mpeg/i.test(contentType)) return 'mp3';
+    if (/m4a|aac|mp4/i.test(contentType)) return 'm4a';
+    if (/ogg/i.test(contentType)) return 'ogg';
+    if (/wav/i.test(contentType)) return 'wav';
+    // 4. 最终按目标码率兜底
     return Number(br) >= 2000 ? 'flac' : 'mp3';
 }
 
@@ -446,8 +495,20 @@ async function fetchAudioBlob(songId, br = 320) {
     });
     if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const contentType = resp.headers.get('Content-Type') || '';
-    const ext = detectAudioExtension(contentType, audioUrl, br);
-    const blob = await resp.blob();
+    const rawBlob = await resp.blob();
+    const magicExt = await detectAudioExtensionFromBlob(rawBlob);
+    const ext = detectAudioExtension(contentType, audioUrl, br, magicExt);
+    const mimeByExt = {
+        flac: 'audio/flac',
+        mp3: 'audio/mpeg',
+        m4a: 'audio/mp4',
+        ogg: 'audio/ogg',
+        wav: 'audio/wav'
+    };
+    const expectedMime = mimeByExt[ext];
+    const blob = (expectedMime && rawBlob.type !== expectedMime)
+        ? rawBlob.slice(0, rawBlob.size, expectedMime)
+        : rawBlob;
     return { blob, ext, audioUrl };
 }
 
@@ -645,6 +706,9 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
             });
             offset += blockLen;
         }
+        if (!isLast || blocks.length === 0) {
+            return blob;
+        }
 
         const audioFrames = bytes.subarray(offset);
         const encoder = new TextEncoder();
@@ -683,6 +747,7 @@ async function embedLyricsIntoFlac(blob, lyricsText, meta = {}) {
         const hasKey = (k) => comments.some(c => c.toUpperCase().startsWith(`${k}=`));
         if (meta.title && !hasKey('TITLE')) comments.push(`TITLE=${meta.title}`);
         if (meta.artist && !hasKey('ARTIST')) comments.push(`ARTIST=${meta.artist}`);
+        if (meta.album && !hasKey('ALBUM')) comments.push(`ALBUM=${meta.album}`);
         comments.push(`LYRICS=${lyricsText}`);
 
         const newVorbisData = buildVorbisCommentPayload(vendorBytes, comments);
@@ -728,12 +793,17 @@ async function prepareSongDownloadAssets(songId, br, meta = {}) {
     const { blob: rawBlob, ext, audioUrl } = await fetchAudioBlob(songId, br);
     let finalBlob = rawBlob;
     let lrcText = '';
+    let lyricsEmbedded = false;
 
     const needLyric = (ext === 'flac' && uiPrefs.embedFlacLyrics) || uiPrefs.downloadLrcFile;
     if (needLyric) {
         lrcText = await fetchSongLyric(songId);
         if (ext === 'flac' && uiPrefs.embedFlacLyrics && lrcText) {
-            finalBlob = await embedLyricsIntoFlac(rawBlob, lrcText, meta);
+            const embeddedBlob = await embedLyricsIntoFlac(rawBlob, lrcText, meta);
+            if (embeddedBlob !== rawBlob) {
+                finalBlob = embeddedBlob;
+                lyricsEmbedded = true;
+            }
         }
     }
 
@@ -741,7 +811,8 @@ async function prepareSongDownloadAssets(songId, br, meta = {}) {
         blob: finalBlob,
         ext,
         audioUrl,
-        lrcText: uiPrefs.downloadLrcFile ? lrcText : ''
+        lrcText: uiPrefs.downloadLrcFile ? lrcText : '',
+        lyricsEmbedded
     };
 }
 
@@ -952,6 +1023,7 @@ function displaySongs(songs) {
             name: fullName,
             title: song.name,
             artist: artists,
+            album: albumName,
             cover: coverUrl
         };
 
@@ -1201,6 +1273,7 @@ async function selectAllHandler() {
                             name: artists ? `${s.name} - ${artists}` : s.name,
                             title: s.name,
                             artist: artists,
+                            album: s?.al?.name || s?.album?.name || '',
                             cover: resolveSongCover(s)
                         };
                     });
@@ -1256,9 +1329,10 @@ async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl, overrideBr
 
     try {
         const songMeta = allSongsMap[String(songId)] || {};
-        const { blob, ext, lrcText } = await prepareSongDownloadAssets(songId, br, {
+        const { blob, ext, lrcText, lyricsEmbedded } = await prepareSongDownloadAssets(songId, br, {
             title: songMeta.title,
-            artist: songMeta.artist
+            artist: songMeta.artist,
+            album: songMeta.album
         });
         const baseName = safeFileName(fileNameOrigin);
         const filename = `${baseName}.${ext}`;
@@ -1279,7 +1353,7 @@ async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl, overrideBr
             }, 250);
         }
 
-        notifyIsland('success', `下载完成：${filename}${lrcText ? ' + .lrc' : ''}`, 2600);
+        notifyIsland('success', `下载完成：${filename}${lyricsEmbedded ? '（已内嵌歌词）' : ''}${lrcText ? ' + .lrc' : ''}`, 2800);
         if (btnEl) {
             btnEl.className = 'download-btn tactile w-8 h-8 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center shadow';
             btnEl.innerHTML = '<svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.6" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7"></path></svg>';
@@ -1331,7 +1405,8 @@ async function downloadSelectedSongs() {
             try {
                 const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
                     title: song.title,
-                    artist: song.artist
+                    artist: song.artist,
+                    album: song.album
                 });
                 const baseName = safeFileName(song.name);
                 zip.file(`${baseName}.${ext}`, blob);
@@ -1422,7 +1497,8 @@ async function downloadSelectedPlaylists() {
                 try {
                     const { blob, ext, lrcText } = await prepareSongDownloadAssets(song.id, br, {
                         title: song.name,
-                        artist: artists
+                        artist: artists,
+                        album: song?.al?.name || song?.album?.name || ''
                     });
                     const baseName = safeFileName(songName);
                     playlistZip.file(`${baseName}.${ext}`, blob);
