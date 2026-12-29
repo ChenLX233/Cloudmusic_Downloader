@@ -22,7 +22,12 @@
             --glass-g: 111;
             --glass-b: 120;
             --glass-a: 0.45;
+            --glass-bg: rgba(0, 111, 120, 0.45);
+            --glass-bg-strong: rgba(0, 111, 120, 0.59);
+            --glass-bg-menu: rgba(0, 111, 120, 0.72);
             --glass-blur: 16px;
+            --glass-blur-strong: 20px;
+            --glass-blur-menu: 22px;
             --player-h: 0px;
         }
 
@@ -33,24 +38,43 @@
             min-height: 100vh;
             color: #f8fafc;
             background-color: #062529;
+            overflow-x: hidden;
+        }
+
+        /* 独立固定背景层（使用 lvh 锁定高度，解决安卓平板上下滑动地址栏伸缩导致背景图缩放） */
+        #bg-layer {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100vh;
+            height: 100lvh;
+            z-index: -2;
             background-size: cover;
             background-position: center;
-            background-attachment: fixed;
-            overflow-x: hidden;
+            background-repeat: no-repeat;
+            pointer-events: none;
+            transform: translate3d(0, 0, 0);
+            backface-visibility: hidden;
         }
 
         /* 轻微暗角遮罩，保证不同亮度二次元背景下的文字可读性 */
         #bg-scrim {
             position: fixed;
-            inset: 0;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100vh;
+            height: 100lvh;
             z-index: -1;
             background: radial-gradient(circle at 50% 0%, rgba(0, 18, 22, 0.14), rgba(0, 18, 22, 0.34));
             pointer-events: none;
+            transform: translate3d(0, 0, 0);
         }
 
-        /* 深青液态毛玻璃核心材质：rgba(0, 111, 120, 0.45) · 16px */
+        /* 深青液态毛玻璃核心材质：默认 rgba(0, 111, 120, 0.45) · 16px */
         .dark-glass {
-            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), var(--glass-a));
+            background-color: var(--glass-bg);
             backdrop-filter: blur(var(--glass-blur)) saturate(165%);
             -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(165%);
             border: 1px solid rgba(255, 255, 255, 0.22);
@@ -61,32 +85,44 @@
             color: #f8fafc;
         }
 
-        /* 沉底播放栏与浮层略增不透明度，防止底部内容穿透干扰 */
+        /* 沉底播放栏略增不透明度，防止底部内容穿透干扰 */
         .dark-glass-strong {
-            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), min(0.92, calc(var(--glass-a) + 0.24)));
-            backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(175%);
-            -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 4px)) saturate(175%);
+            background-color: var(--glass-bg-strong);
+            backdrop-filter: blur(var(--glass-blur-strong)) saturate(175%);
+            -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(175%);
             border-top: 1px solid rgba(255, 255, 255, 0.24);
             box-shadow: 0 -12px 36px -10px rgba(0, 20, 24, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
             color: #f8fafc;
         }
 
-        /* 圆角毛玻璃下拉菜单 */
-        .glass-dropdown-menu {
-            background: rgba(var(--glass-r), var(--glass-g), var(--glass-b), min(0.88, calc(var(--glass-a) + 0.26)));
-            backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
-            -webkit-backdrop-filter: blur(calc(var(--glass-blur) + 6px)) saturate(180%);
+        /* 圆角毛玻璃下拉 / 上拉菜单 */
+        .glass-dropdown-menu,
+        .glass-dropup-menu {
+            background-color: var(--glass-bg-menu);
+            backdrop-filter: blur(var(--glass-blur-menu)) saturate(180%);
+            -webkit-backdrop-filter: blur(var(--glass-blur-menu)) saturate(180%);
             border: 1px solid rgba(255, 255, 255, 0.26);
             box-shadow:
                 0 18px 40px -10px rgba(0, 16, 22, 0.58),
                 inset 0 1px 0 rgba(255, 255, 255, 0.28);
-            transform-origin: top right;
             transition: opacity 180ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
+        }
+        .glass-dropdown-menu {
+            transform-origin: top right;
         }
         .glass-dropdown-menu.dropdown-closed {
             opacity: 0;
             pointer-events: none;
             transform: translateY(-6px) scale(0.95);
+            filter: blur(4px);
+        }
+        .glass-dropup-menu {
+            transform-origin: bottom left;
+        }
+        .glass-dropup-menu.dropdown-closed {
+            opacity: 0;
+            pointer-events: none;
+            transform: translateY(6px) scale(0.95);
             filter: blur(4px);
         }
 
@@ -205,16 +241,12 @@
             color: #ffffff;
         }
 
-        /* 缓动曲线与景深 */
+        /* 缓动曲线 */
         .ease-ios { transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
 
         #app-shell {
-            transition: transform 300ms cubic-bezier(0.32, 0.72, 0, 1), filter 300ms ease, padding-bottom 340ms cubic-bezier(0.32, 0.72, 0, 1);
+            transition: padding-bottom 340ms cubic-bezier(0.32, 0.72, 0, 1);
             padding-bottom: calc(92px + var(--player-h));
-        }
-        body.modal-open #app-shell {
-            transform: scale(0.985);
-            filter: blur(1.5px);
         }
 
         .seg-indicator { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); }
@@ -365,19 +397,20 @@
         }
     </style>
 </head>
-<body class="font-sans antialiased" style="background-image: url('https://t.alcy.cc/ycy/');">
+<body class="font-sans antialiased">
+    <div id="bg-layer" style="background-image: url('https://t.alcy.cc/ycy/');"></div>
     <div id="bg-scrim"></div>
 
-    <!-- 顶部悬浮灵动岛（单击打开透明度与歌词偏好设置；实时显示提示文字与下载进度） -->
+    <!-- 顶部悬浮灵动岛（默认显示「点击设置」，单击打开透明度与歌词偏好设置；实时显示提示文字与下载进度） -->
     <div class="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-3 w-full flex justify-center">
         <div id="dynamic-island"
              class="pointer-events-auto transition-all duration-400 ease-ios dark-glass overflow-hidden flex items-center cursor-pointer max-w-full"
-             style="min-width: 188px; max-width: min(440px, calc(100vw - 24px)); min-height: 38px; border-radius: 9999px; padding: 6px 14px;"
+             style="min-width: 124px; max-width: min(440px, calc(100vw - 24px)); min-height: 38px; border-radius: 9999px; padding: 6px 16px;"
              title="单击打开透明度与歌词设置">
             <!-- 状态 1：空闲就绪 -->
             <div id="island-idle" class="flex items-center justify-center gap-2 w-full text-xs text-cyan-50 select-none">
                 <span id="island-idle-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0"></span>
-                <span id="island-idle-text" class="truncate">服务就绪 · 极高 (320k)</span>
+                <span id="island-idle-text" class="truncate font-medium">点击设置</span>
             </div>
 
             <!-- 状态 2：通知提示文字（取代所有 alert 与右下角 Toast） -->
@@ -418,13 +451,9 @@
             <header class="dark-glass rounded-[24px] p-4 sm:p-6 space-y-4">
                 <div class="flex flex-wrap items-center justify-between gap-3">
                     <div class="flex items-center gap-2.5">
-                        <span class="w-9 h-9 rounded-[12px] bg-gradient-to-br from-[#2775b6] to-[#165e8a] text-white inline-flex items-center justify-center shadow-lg border border-white/25">
-                            <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" d="M9 19V6l12-3v13M9 19c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2zm12-3c0 1.105-1.343 2-3 2s-3-.895-3-2 1.343-2 3-2 3 .895 3 2z"></path>
-                            </svg>
-                        </span>
+                        <img src="./favicon.ico" alt="网易云音乐批量下载" class="w-9 h-9 rounded-[12px] object-cover shadow-lg border border-white/25 shrink-0">
                         <div>
-                            <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">音乐批量下载器</h1>
+                            <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">网易云音乐批量下载</h1>
                             <p class="text-xs text-cyan-100/75 mt-0.5">关键词 / 歌单 ID 搜索 · 在线试听 · 仅支持下载非 VIP 歌曲</p>
                         </div>
                     </div>
@@ -499,7 +528,7 @@
                         </select>
                         <!-- 自定义圆角毛玻璃下拉组件 -->
                         <div id="quality-dropdown" class="relative">
-                            <button id="quality-dropdown-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium flex items-center gap-2 min-w-[116px] justify-between" aria-haspopup="listbox" aria-expanded="false" title="选择试听与下载音质">
+                            <button id="quality-dropdown-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium flex items-center gap-2 min-w-[116px] justify-between" aria-haspopup="listbox" aria-expanded="false" title="选择全局下载与默认音质">
                                 <span id="quality-dropdown-label">极高 (320k)</span>
                                 <svg id="quality-dropdown-arrow" class="w-3.5 h-3.5 opacity-80 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
@@ -527,7 +556,7 @@
         </div>
     </div>
 
-    <!-- 底部悬浮批量操作坞（仅勾选 >=1 项时弹簧升起；按钮改为靛青色） -->
+    <!-- 底部悬浮批量操作坞（仅勾选 >=1 项时弹簧升起；按钮为靛青色） -->
     <div id="action-dock" class="dark-glass rounded-full px-4 py-2 flex items-center gap-3 text-xs shadow-2xl">
         <span class="font-medium whitespace-nowrap">已选 <strong id="dock-count" class="font-mono tabular-nums text-cyan-200">0</strong> <span id="dock-unit">首</span></span>
         <span class="h-3.5 w-px bg-white/20"></span>
@@ -541,7 +570,7 @@
         </button>
     </div>
 
-    <!-- 沉底通栏试听播放栏（占满底端 100%，使用真实音频原时长） -->
+    <!-- 沉底通栏试听播放栏（占满底端 100%，使用真实音频原时长，歌名右侧支持独立音质上拉选择） -->
     <div id="bottom-player" class="dark-glass-strong">
         <audio id="preview-audio" preload="metadata" referrerpolicy="no-referrer"></audio>
         <!-- 顶部贴边可拖动进度条 -->
@@ -551,13 +580,22 @@
             </div>
         </div>
 
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 sm:gap-6">
-            <!-- 左：封面 + 曲名歌手 + 频谱 -->
-            <div class="flex items-center gap-3 min-w-0 flex-1 sm:flex-initial sm:w-64">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 sm:gap-5">
+            <!-- 左：封面 + 曲名 + 音质上拉按钮 + 频谱 -->
+            <div class="flex items-center gap-3 min-w-0 flex-1 sm:flex-initial sm:w-80 md:w-96">
                 <img id="bp-cover" src="" alt="封面" class="w-11 h-11 rounded-[10px] object-cover shrink-0 shadow-md bg-white/10">
                 <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-2 min-w-0">
+                    <div class="flex items-center gap-1.5 min-w-0">
                         <span id="bp-title" class="text-sm font-semibold truncate text-white">未在播放</span>
+                        <!-- 试听 & 当前曲目独立音质上拉选择 -->
+                        <div id="bp-quality-dropdown" class="relative shrink-0">
+                            <button id="bp-quality-btn" type="button" class="tactile btn-t2 px-2 py-0.5 rounded-[8px] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap" aria-haspopup="listbox" aria-expanded="false" title="调整试听与当前歌曲下载音质">
+                                <span id="bp-quality-label">320k</span>
+                                <svg id="bp-quality-arrow" class="w-3 h-3 opacity-80 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path>
+                                </svg>
+                            </button>
+                        </div>
                         <div id="bp-eq" class="flex items-end gap-0.5 h-3 shrink-0 opacity-20">
                             <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
                             <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
@@ -584,12 +622,12 @@
             </div>
 
             <!-- 右：下载当前曲目 + 音量 + 关闭 -->
-            <div class="flex items-center justify-end gap-2 sm:w-64 shrink-0">
-                <button id="bp-download-btn" type="button" class="tactile btn-t2 px-2.5 py-1.5 rounded-full text-xs hidden sm:flex items-center gap-1.5" title="下载当前试听歌曲">
+            <div class="flex items-center justify-end gap-2 sm:w-56 md:w-64 shrink-0">
+                <button id="bp-download-btn" type="button" class="tactile btn-t2 px-2.5 py-1.5 rounded-full text-xs flex items-center gap-1.5" title="按当前试听音质下载此曲">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
                     </svg>
-                    <span>下载此曲</span>
+                    <span class="hidden sm:inline">下载此曲</span>
                 </button>
                 <div class="hidden lg:flex items-center gap-1.5 text-cyan-100/85">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -602,13 +640,16 @@
         </div>
     </div>
 
-    <!-- 弹窗 1：外观透明度与歌词设置（单击顶部灵动岛打开） -->
-    <div id="prefs-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/45 backdrop-blur-sm" style="z-index: 60;">
+    <!-- 底部试听栏独立音质上拉菜单（独立顶层固定定位，避免受父级 backdrop-filter 阻断毛玻璃模糊） -->
+    <div id="bp-quality-menu" class="glass-dropup-menu dropdown-closed fixed w-44 rounded-[16px] p-1.5 space-y-0.5" style="z-index: 58;" role="listbox"></div>
+
+    <!-- 弹窗 1：外观透明度与歌词设置（单击顶部灵动岛打开；轻遮罩不遮挡主页面实时预览） -->
+    <div id="prefs-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/15" style="z-index: 60;">
         <div class="modal-card dark-glass rounded-[24px] w-full max-w-md p-5 sm:p-6 space-y-5">
             <div class="flex items-start justify-between gap-3">
                 <div>
                     <h2 class="text-base font-bold text-white">界面透明度与下载偏好</h2>
-                    <p class="text-xs text-cyan-100/75 mt-0.5">实时生效并保存在当前浏览器中</p>
+                    <p class="text-xs text-cyan-100/75 mt-0.5">拖动滑轨可实时预览主页面效果，关闭后自动保持</p>
                 </div>
                 <button id="close-prefs-modal-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-[10px] flex items-center justify-center text-xs" title="关闭">✕</button>
             </div>
@@ -620,14 +661,14 @@
                         <span class="font-semibold text-cyan-50">毛玻璃透明度</span>
                         <span id="prefs-alpha-val" class="font-mono tabular-nums text-cyan-200">0.45</span>
                     </div>
-                    <input id="prefs-alpha-slider" type="range" min="18" max="85" value="45" class="vol-slider w-full">
+                    <input id="prefs-alpha-slider" type="range" min="5" max="90" value="45" class="vol-slider w-full">
                 </div>
                 <div class="space-y-1.5">
                     <div class="flex items-center justify-between">
                         <span class="font-semibold text-cyan-50">毛玻璃模糊度</span>
                         <span id="prefs-blur-val" class="font-mono tabular-nums text-cyan-200">16px</span>
                     </div>
-                    <input id="prefs-blur-slider" type="range" min="6" max="32" value="16" class="vol-slider w-full">
+                    <input id="prefs-blur-slider" type="range" min="0" max="32" value="16" class="vol-slider w-full">
                 </div>
             </div>
 

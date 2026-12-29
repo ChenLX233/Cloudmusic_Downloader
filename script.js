@@ -42,6 +42,7 @@ let islandNoticeTimer = null;
 
 // 沉底播放栏状态
 let currentPlayingSong = null; // { id, title, artist, cover }
+let previewQuality = null;     // 仅作用于试听与当前歌曲下载；null 表示暂未单独覆盖，跟随全局默认
 
 // =======================
 // 2. 配置解析与基础工具
@@ -113,12 +114,37 @@ function getSelectedQuality(isDownload = false) {
     return Number.isFinite(val) && val > 0 ? val : fallback;
 }
 
-function getQualityLabel() {
-    const select = document.getElementById('quality-select');
-    if (select && select.selectedIndex >= 0) {
-        return select.options[select.selectedIndex].text;
+function getPreviewQuality() {
+    if (Number.isFinite(Number(previewQuality)) && Number(previewQuality) > 0) {
+        return Number(previewQuality);
     }
-    return `${getSelectedQuality()}k`;
+    return getSelectedQuality(false);
+}
+
+function getQualityLabelById(br) {
+    const id = Number(br);
+    const select = document.getElementById('quality-select');
+    if (select) {
+        const match = Array.from(select.options).find(o => Number(o.value) === id);
+        if (match) return match.textContent;
+    }
+    const fallbackLabels = {
+        128: '标准 (128k)',
+        192: '较高 (192k)',
+        320: '极高 (320k)',
+        2000: '无损 (FLAC)',
+    };
+    return fallbackLabels[id] || `${id}k`;
+}
+
+function getQualityShortLabelById(br) {
+    const id = Number(br);
+    if (id >= 2000) return 'FLAC';
+    return `${id}k`;
+}
+
+function getQualityLabel() {
+    return getQualityLabelById(getSelectedQuality(false));
 }
 
 function safeFileName(name) {
@@ -190,9 +216,7 @@ function updateApiStatusIndicator() {
             : partial ? 'bg-amber-400' : 'bg-rose-400');
     }
     if (idleText) {
-        idleText.textContent = both
-            ? `服务就绪 · ${getQualityLabel()}`
-            : partial ? '仅配置部分 API · 点击补全' : '尚未配置 API · 点击设置';
+        idleText.textContent = '点击设置';
     }
 }
 
@@ -210,10 +234,10 @@ function setIslandIdle() {
     prog.classList.add('hidden');
     idle.classList.remove('hidden');
 
-    island.style.minWidth = '188px';
+    island.style.minWidth = '124px';
     island.style.minHeight = '38px';
     island.style.borderRadius = '9999px';
-    island.style.padding = '6px 14px';
+    island.style.padding = '6px 16px';
     updateApiStatusIndicator();
 }
 
@@ -449,10 +473,10 @@ function loadUiPrefs() {
         const parsed = JSON.parse(raw);
         uiPrefs = {
             glassAlpha: Number.isFinite(Number(parsed.glassAlpha))
-                ? Math.max(0.18, Math.min(0.85, Number(parsed.glassAlpha)))
+                ? Math.max(0.05, Math.min(0.90, Number(parsed.glassAlpha)))
                 : DEFAULT_UI_PREFS.glassAlpha,
             glassBlur: Number.isFinite(Number(parsed.glassBlur))
-                ? Math.max(6, Math.min(32, Number(parsed.glassBlur)))
+                ? Math.max(0, Math.min(32, Number(parsed.glassBlur)))
                 : DEFAULT_UI_PREFS.glassBlur,
             embedFlacLyrics: typeof parsed.embedFlacLyrics === 'boolean'
                 ? parsed.embedFlacLyrics
@@ -472,10 +496,40 @@ function saveUiPrefs() {
     } catch (_) {}
 }
 
+function syncPrefsFromSliders() {
+    const alphaSlider = document.getElementById('prefs-alpha-slider');
+    const blurSlider = document.getElementById('prefs-blur-slider');
+    if (alphaSlider) {
+        const val = Number(alphaSlider.value) / 100;
+        if (Number.isFinite(val)) {
+            uiPrefs.glassAlpha = Math.max(0.05, Math.min(0.90, val));
+        }
+    }
+    if (blurSlider) {
+        const val = Number(blurSlider.value);
+        if (Number.isFinite(val)) {
+            uiPrefs.glassBlur = Math.max(0, Math.min(32, val));
+        }
+    }
+}
+
 function applyUiPrefs() {
+    const r = 0;
+    const g = 111;
+    const b = 120;
+    const alpha = Math.max(0.05, Math.min(0.90, Number(uiPrefs.glassAlpha)));
+    const alphaStrong = Math.min(0.92, alpha + 0.14);
+    const alphaMenu = Math.min(0.90, alpha + 0.22);
+    const blur = Math.max(0, Math.min(32, Math.round(Number(uiPrefs.glassBlur))));
+
     const root = document.documentElement.style;
-    root.setProperty('--glass-a', uiPrefs.glassAlpha.toFixed(2));
-    root.setProperty('--glass-blur', `${Math.round(uiPrefs.glassBlur)}px`);
+    root.setProperty('--glass-a', alpha.toFixed(2));
+    root.setProperty('--glass-bg', `rgba(${r}, ${g}, ${b}, ${alpha.toFixed(2)})`);
+    root.setProperty('--glass-bg-strong', `rgba(${r}, ${g}, ${b}, ${alphaStrong.toFixed(2)})`);
+    root.setProperty('--glass-bg-menu', `rgba(${r}, ${g}, ${b}, ${alphaMenu.toFixed(2)})`);
+    root.setProperty('--glass-blur', `${blur}px`);
+    root.setProperty('--glass-blur-strong', `${blur + 4}px`);
+    root.setProperty('--glass-blur-menu', `${blur + 6}px`);
 
     const alphaSlider = document.getElementById('prefs-alpha-slider');
     const alphaVal = document.getElementById('prefs-alpha-val');
@@ -484,10 +538,10 @@ function applyUiPrefs() {
     const flacSwitch = document.getElementById('toggle-flac-lyrics');
     const lrcSwitch = document.getElementById('toggle-download-lrc');
 
-    if (alphaSlider) alphaSlider.value = String(Math.round(uiPrefs.glassAlpha * 100));
-    if (alphaVal) alphaVal.textContent = uiPrefs.glassAlpha.toFixed(2);
-    if (blurSlider) blurSlider.value = String(Math.round(uiPrefs.glassBlur));
-    if (blurVal) blurVal.textContent = `${Math.round(uiPrefs.glassBlur)}px`;
+    if (alphaSlider) alphaSlider.value = String(Math.round(alpha * 100));
+    if (alphaVal) alphaVal.textContent = alpha.toFixed(2);
+    if (blurSlider) blurSlider.value = String(blur);
+    if (blurVal) blurVal.textContent = `${blur}px`;
     if (flacSwitch) flacSwitch.setAttribute('aria-checked', String(uiPrefs.embedFlacLyrics));
     if (lrcSwitch) lrcSwitch.setAttribute('aria-checked', String(uiPrefs.downloadLrcFile));
 }
@@ -1185,18 +1239,20 @@ function backHandler() {
 // =======================
 // 7. 下载功能（原地环形单曲 + 灵动岛批量打包）
 // =======================
-async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl) {
+async function singleDownloadWithMorph(songId, fileNameOrigin, btnEl, overrideBr = null) {
     if (!ensureApiConfigured('download')) return;
     if (btnEl && btnEl.dataset.busy === '1') return;
 
-    const br = getSelectedQuality(true);
+    const br = (Number.isFinite(Number(overrideBr)) && Number(overrideBr) > 0)
+        ? Number(overrideBr)
+        : getSelectedQuality(true);
     if (btnEl) {
         btnEl.dataset.busy = '1';
         btnEl.className = 'download-btn tactile w-8 h-8 rounded-full bg-white/15 border border-white/30 flex items-center justify-center';
         const r = 9, c = 2 * Math.PI * r;
         btnEl.innerHTML = `<svg class="w-5 h-5 animate-spin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="${r}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="2.5"/><circle cx="12" cy="12" r="${r}" fill="none" stroke="#67e8f9" stroke-width="2.5" stroke-dasharray="${c}" stroke-dashoffset="${c * 0.65}" stroke-linecap="round"/></svg>`;
     }
-    notifyIsland('info', `正在解析并下载：${fileNameOrigin}`, 0);
+    notifyIsland('info', `正在下载（${getQualityShortLabelById(br)}）：${fileNameOrigin}`, 0);
 
     try {
         const songMeta = allSongsMap[String(songId)] || {};
@@ -1475,10 +1531,138 @@ function initBottomPlayer() {
     dlBtn.addEventListener('click', () => {
         if (!currentPlayingSong) return;
         const rowBtn = document.querySelector(`.download-btn[data-id="${currentPlayingSong.id}"]`);
-        singleDownloadWithMorph(currentPlayingSong.id, `${currentPlayingSong.title} - ${currentPlayingSong.artist}`, rowBtn);
+        singleDownloadWithMorph(
+            currentPlayingSong.id,
+            `${currentPlayingSong.title} - ${currentPlayingSong.artist}`,
+            rowBtn,
+            getPreviewQuality()
+        );
     });
 
     closeBtn.addEventListener('click', closeBottomPlayer);
+
+    // 底部试听栏独立音质上拉菜单
+    const bpQualityBtn = document.getElementById('bp-quality-btn');
+    const bpQualityMenu = document.getElementById('bp-quality-menu');
+    if (bpQualityBtn && bpQualityMenu) {
+        bpQualityBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeQualityDropdown();
+            togglePlayerQualityMenu();
+        });
+        bpQualityMenu.addEventListener('click', async (e) => {
+            const optBtn = e.target.closest('.bp-quality-option');
+            if (!optBtn) return;
+            const nextBr = Number(optBtn.dataset.quality);
+            closePlayerQualityMenu();
+            if (!Number.isFinite(nextBr) || nextBr <= 0) return;
+            const prevBr = getPreviewQuality();
+            previewQuality = nextBr;
+            renderPlayerQualityMenu();
+            if (currentPlayingSong) {
+                document.getElementById('bp-artist').textContent = `${currentPlayingSong.artist} · ${getQualityLabelById(nextBr)}`;
+                if (nextBr !== prevBr) {
+                    await switchPreviewQuality(nextBr);
+                } else {
+                    notifyIsland('info', `当前试听音质已是 ${getQualityLabelById(nextBr)}`, 1600);
+                }
+            } else {
+                notifyIsland('info', `试听音质已设为 ${getQualityLabelById(nextBr)}`, 1800);
+            }
+        });
+    }
+    renderPlayerQualityMenu();
+}
+
+function renderPlayerQualityMenu() {
+    const select = document.getElementById('quality-select');
+    const menu = document.getElementById('bp-quality-menu');
+    const labelEl = document.getElementById('bp-quality-label');
+    if (!select || !menu) return;
+
+    const activeBr = String(getPreviewQuality());
+    if (labelEl) labelEl.textContent = getQualityShortLabelById(activeBr);
+
+    const options = Array.from(select.options);
+    const headerHtml = `<div class="px-3 py-1 text-[11px] text-cyan-100/75 border-b border-white/15 mb-1 whitespace-nowrap">试听 / 当前下载音质</div>`;
+    const itemsHtml = options.map(opt => {
+        const active = String(opt.value) === activeBr;
+        return `
+            <button type="button" role="option" aria-selected="${active}" data-quality="${opt.value}"
+                    class="bp-quality-option w-full px-3 py-2 rounded-[11px] text-left text-xs flex items-center justify-between gap-2 transition-colors ${active ? 'bg-white/20 text-white font-semibold' : 'text-cyan-50/85 hover:bg-white/12 hover:text-white'}">
+                <span>${escapeHtml(opt.textContent)}</span>
+                ${active ? '<span class="text-cyan-200 font-bold">✓</span>' : ''}
+            </button>
+        `;
+    }).join('');
+    menu.innerHTML = headerHtml + itemsHtml;
+}
+
+function positionPlayerQualityMenu() {
+    const menu = document.getElementById('bp-quality-menu');
+    const btn = document.getElementById('bp-quality-btn');
+    if (!menu || !btn) return;
+    const rect = btn.getBoundingClientRect();
+    const menuWidth = menu.offsetWidth || 176;
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - menuWidth - 12));
+    const bottom = Math.max(12, window.innerHeight - rect.top + 10);
+    menu.style.left = `${left}px`;
+    menu.style.bottom = `${bottom}px`;
+}
+
+function closePlayerQualityMenu() {
+    const menu = document.getElementById('bp-quality-menu');
+    const btn = document.getElementById('bp-quality-btn');
+    const arrow = document.getElementById('bp-quality-arrow');
+    if (!menu) return;
+    menu.classList.add('dropdown-closed');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (arrow) arrow.style.transform = 'rotate(0deg)';
+}
+
+function togglePlayerQualityMenu() {
+    const menu = document.getElementById('bp-quality-menu');
+    const btn = document.getElementById('bp-quality-btn');
+    const arrow = document.getElementById('bp-quality-arrow');
+    if (!menu) return;
+    const willOpen = menu.classList.contains('dropdown-closed');
+    if (willOpen) {
+        renderPlayerQualityMenu();
+        positionPlayerQualityMenu();
+        menu.classList.remove('dropdown-closed');
+        if (btn) btn.setAttribute('aria-expanded', 'true');
+        if (arrow) arrow.style.transform = 'rotate(180deg)';
+    } else {
+        closePlayerQualityMenu();
+    }
+}
+
+async function switchPreviewQuality(br) {
+    if (!currentPlayingSong || !ensureApiConfigured('download')) return;
+    const audio = document.getElementById('preview-audio');
+    const resumeTime = Number.isFinite(audio.currentTime) ? audio.currentTime : 0;
+    const wasPlaying = !audio.paused && !audio.ended;
+    const targetSongId = currentPlayingSong.id;
+
+    notifyIsland('info', `正在切换试听音质至 ${getQualityLabelById(br)}...`, 0);
+    try {
+        const audioUrl = applyProxy(await resolveAudioUrl(targetSongId, br));
+        if (!currentPlayingSong || currentPlayingSong.id !== targetSongId) return;
+
+        audio.src = audioUrl;
+        const seekOnReady = () => {
+            if (resumeTime > 0 && Number.isFinite(audio.duration) && resumeTime < audio.duration - 1) {
+                try { audio.currentTime = resumeTime; } catch (_) {}
+            }
+        };
+        audio.addEventListener('loadedmetadata', seekOnReady, { once: true });
+        if (wasPlaying) {
+            await audio.play();
+        }
+        notifyIsland('success', `试听音质已切换为 ${getQualityLabelById(br)}`, 2200);
+    } catch (error) {
+        notifyIsland('error', `切换音质失败：${error.message || '当前音质不可用'}`, 3400);
+    }
 }
 
 async function openSongPreview(songId) {
@@ -1492,7 +1676,7 @@ async function openSongPreview(songId) {
         return;
     }
 
-    const br = getSelectedQuality(false);
+    const br = getPreviewQuality();
     notifyIsland('info', `正在解析音频：${song?.title || songId}...`, 0);
     try {
         const audioUrl = applyProxy(await resolveAudioUrl(songId, br));
@@ -1505,9 +1689,10 @@ async function openSongPreview(songId) {
 
         document.getElementById('bp-cover').src = currentPlayingSong.cover;
         document.getElementById('bp-title').textContent = currentPlayingSong.title;
-        document.getElementById('bp-artist').textContent = `${currentPlayingSong.artist} · ${getQualityLabel()}`;
+        document.getElementById('bp-artist').textContent = `${currentPlayingSong.artist} · ${getQualityLabelById(br)}`;
         document.getElementById('bp-time').textContent = '00:00 / --:--';
         document.getElementById('bp-progress').style.width = '0%';
+        renderPlayerQualityMenu();
 
         document.getElementById('bottom-player').classList.add('open');
         document.documentElement.style.setProperty('--player-h', '76px');
@@ -1529,6 +1714,7 @@ function playAdjacentSong(delta) {
 }
 
 function closeBottomPlayer() {
+    closePlayerQualityMenu();
     const audio = document.getElementById('preview-audio');
     audio.pause();
     audio.removeAttribute('src');
@@ -1748,15 +1934,19 @@ function openPrefsModal() {
     const modal = document.getElementById('prefs-modal');
     if (!modal) return;
     applyUiPrefs();
-    document.body.classList.add('modal-open');
     modal.classList.remove('modal-hidden');
 }
 
-function closePrefsModal() {
+function closePrefsModal(showSavedNotice = false) {
     const modal = document.getElementById('prefs-modal');
     if (!modal) return;
+    syncPrefsFromSliders();
+    applyUiPrefs();
+    saveUiPrefs();
     modal.classList.add('modal-hidden');
-    document.body.classList.remove('modal-open');
+    if (showSavedNotice) {
+        notifyIsland('success', `透明度 ${uiPrefs.glassAlpha.toFixed(2)} 已保存`, 1800);
+    }
 }
 
 function initPrefsModal() {
@@ -1766,19 +1956,19 @@ function initPrefsModal() {
     const flacSwitch = document.getElementById('toggle-flac-lyrics');
     const lrcSwitch = document.getElementById('toggle-download-lrc');
 
+    const handleSliderUpdate = () => {
+        syncPrefsFromSliders();
+        applyUiPrefs();
+        saveUiPrefs();
+    };
+
     if (alphaSlider) {
-        alphaSlider.addEventListener('input', () => {
-            uiPrefs.glassAlpha = Number(alphaSlider.value) / 100;
-            applyUiPrefs();
-            saveUiPrefs();
-        });
+        alphaSlider.addEventListener('input', handleSliderUpdate);
+        alphaSlider.addEventListener('change', handleSliderUpdate);
     }
     if (blurSlider) {
-        blurSlider.addEventListener('input', () => {
-            uiPrefs.glassBlur = Number(blurSlider.value);
-            applyUiPrefs();
-            saveUiPrefs();
-        });
+        blurSlider.addEventListener('input', handleSliderUpdate);
+        blurSlider.addEventListener('change', handleSliderUpdate);
     }
     if (flacSwitch) {
         flacSwitch.addEventListener('click', () => {
@@ -1797,8 +1987,8 @@ function initPrefsModal() {
         });
     }
 
-    document.getElementById('close-prefs-modal-btn')?.addEventListener('click', closePrefsModal);
-    document.getElementById('done-prefs-btn')?.addEventListener('click', closePrefsModal);
+    document.getElementById('close-prefs-modal-btn')?.addEventListener('click', () => closePrefsModal(false));
+    document.getElementById('done-prefs-btn')?.addEventListener('click', () => closePrefsModal(true));
     document.getElementById('reset-prefs-btn')?.addEventListener('click', () => {
         uiPrefs = { ...DEFAULT_UI_PREFS };
         applyUiPrefs();
@@ -1807,20 +1997,55 @@ function initPrefsModal() {
     });
     if (modal) {
         modal.addEventListener('click', (e) => {
-            if (e.target === modal) closePrefsModal();
+            if (e.target === modal) closePrefsModal(false);
         });
     }
 }
 
 // =======================
-// 10. 轮换二次元背景（单次请求，避免二次跳变）与全局事件绑定
+// 10. 固定高度防缩放背景层 + 轮换二次元背景与全局事件绑定
 // =======================
+function initBackgroundViewportLock() {
+    const bgLayer = document.getElementById('bg-layer');
+    const bgScrim = document.getElementById('bg-scrim');
+    if (!bgLayer) return;
+
+    // 现代浏览器已通过 CSS height: 100lvh 避免安卓地址栏伸缩导致的背景缩放；
+    // 若旧版安卓 WebView 不支持 lvh，则按像素锁定初始视口高度且仅在宽度变化（横竖屏旋转）时更新。
+    if (typeof CSS !== 'undefined' && typeof CSS.supports === 'function' && CSS.supports('height', '100lvh')) {
+        return;
+    }
+
+    let lastWidth = window.innerWidth;
+    const lockHeight = () => {
+        const lockedH = `${window.innerHeight}px`;
+        bgLayer.style.height = lockedH;
+        if (bgScrim) bgScrim.style.height = lockedH;
+    };
+    lockHeight();
+    window.addEventListener('resize', () => {
+        if (window.innerWidth !== lastWidth) {
+            lastWidth = window.innerWidth;
+            lockHeight();
+        }
+    });
+    window.addEventListener('orientationchange', () => {
+        setTimeout(() => {
+            lastWidth = window.innerWidth;
+            lockHeight();
+        }, 250);
+    });
+}
+
 let bgRotateLocked = false;
 function rotateAnimeBackground() {
     if (bgRotateLocked) return;
     bgRotateLocked = true;
+    const bgLayer = document.getElementById('bg-layer');
     const nextUrl = `https://t.alcy.cc/ycy/?t=${Date.now()}`;
-    document.body.style.backgroundImage = `url('${nextUrl}')`;
+    if (bgLayer) {
+        bgLayer.style.backgroundImage = `url('${nextUrl}')`;
+    }
     notifyIsland('success', '已切换二次元背景', 1600);
     setTimeout(() => { bgRotateLocked = false; }, 900);
 }
@@ -1852,11 +2077,12 @@ function bindEvents() {
     // 换背景（仅触发单次更换）
     document.getElementById('rotate-bg-btn').addEventListener('click', rotateAnimeBackground);
 
-    // 自定义圆角毛玻璃音质下拉
+    // 自定义圆角毛玻璃音质下拉（全局下载音质）
     const qualityBtn = document.getElementById('quality-dropdown-btn');
     const qualityMenu = document.getElementById('quality-dropdown-menu');
     qualityBtn.addEventListener('click', (e) => {
         e.stopPropagation();
+        closePlayerQualityMenu();
         toggleQualityDropdown();
     });
     qualityMenu.addEventListener('click', (e) => {
@@ -1867,15 +2093,27 @@ function bindEvents() {
         if (select.value !== val) {
             select.value = val;
             renderQualityDropdownMenu();
+            if (previewQuality === null) {
+                renderPlayerQualityMenu();
+            }
             updateApiStatusIndicator();
             updateActionDock();
-            notifyIsland('info', `音质已切换为 ${getQualityLabel()}`, 1800);
+            notifyIsland('info', `全局音质已切换为 ${getQualityLabel()}`, 1800);
         }
         closeQualityDropdown();
     });
     document.addEventListener('click', (e) => {
         if (!e.target.closest('#quality-dropdown')) {
             closeQualityDropdown();
+        }
+        if (!e.target.closest('#bp-quality-dropdown') && !e.target.closest('#bp-quality-menu')) {
+            closePlayerQualityMenu();
+        }
+    });
+    window.addEventListener('resize', () => {
+        const menu = document.getElementById('bp-quality-menu');
+        if (menu && !menu.classList.contains('dropdown-closed')) {
+            positionPlayerQualityMenu();
         }
     });
 
@@ -1937,7 +2175,13 @@ function bindEvents() {
         const dlBtn = e.target.closest('.download-btn');
         if (dlBtn) {
             e.stopPropagation();
-            singleDownloadWithMorph(dlBtn.dataset.id, dlBtn.dataset.name, dlBtn);
+            const isCurrentPreviewSong = currentPlayingSong && String(dlBtn.dataset.id) === currentPlayingSong.id && previewQuality !== null;
+            singleDownloadWithMorph(
+                dlBtn.dataset.id,
+                dlBtn.dataset.name,
+                dlBtn,
+                isCurrentPreviewSong ? previewQuality : null
+            );
             return;
         }
         const songRow = e.target.closest('.song-row[data-song-id]');
@@ -1961,8 +2205,9 @@ function bindEvents() {
     document.addEventListener('keydown', (e) => {
         if (e.key === 'Escape') {
             closeQualityDropdown();
+            closePlayerQualityMenu();
             if (apiModal && !apiModal.classList.contains('modal-hidden')) closeApiSettingsModal();
-            if (prefsModal && !prefsModal.classList.contains('modal-hidden')) closePrefsModal();
+            if (prefsModal && !prefsModal.classList.contains('modal-hidden')) closePrefsModal(false);
         }
     });
     document.getElementById('test-api-btn').addEventListener('click', testApiConnection);
@@ -1999,6 +2244,7 @@ function bindEvents() {
 }
 
 // 启动初始化
+initBackgroundViewportLock();
 loadUiPrefs();
 applyUiPrefs();
 initQualitySelect();
