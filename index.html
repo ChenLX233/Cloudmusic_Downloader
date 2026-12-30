@@ -3,746 +3,621 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>网易云音乐批量下载器 - 在线搜索、歌单打包与无损 FLAC 歌词下载</title>
-    <meta name="description" content="免费开源的网易云音乐批量下载器（Web端），仅支持下载非 VIP 歌曲。支持单曲与歌单关键词/ID搜索、沉底通栏在线试听、128k/320k/无损 FLAC 音质选择、FLAC 内置歌词与 .lrc 导出及 ZIP 批量打包下载。">
-    <meta name="keywords" content="网易云音乐下载,网易云音乐批量下载器,网易云歌单下载,非VIP音乐下载,无损FLAC下载,FLAC内置歌词,NeteaseCloudMusicApi,Meting API,在线音乐下载器">
+    <title>网易云音乐批量下载器 - 在线探索、歌单专辑打包与无损 FLAC 封面歌词内嵌</title>
+    <meta name="description" content="免费开源的网易云音乐批量下载器（Web端），仅支持下载非 VIP 歌曲。支持单曲/歌单/专辑/歌手搜索与分享链接智能直达、官方榜单漫游、沉浸式双语同步歌词试听、128k/320k/无损 FLAC 音质选择、MP3/FLAC 自动内嵌高清封面与歌词及并发 ZIP 打包下载。">
+    <meta name="keywords" content="网易云音乐下载,网易云音乐批量下载器,网易云歌单下载,非VIP音乐下载,无损FLAC下载,FLAC内置歌词,MP3封面内嵌,NeteaseCloudMusicApi,Meting API,在线音乐下载器">
     <link rel="canonical" href="https://neteasedown.pages.dev/">
     <meta property="og:type" content="website">
     <meta property="og:url" content="https://neteasedown.pages.dev/">
-    <meta property="og:title" content="网易云音乐批量下载器 - 歌单打包与无损 FLAC 下载">
-    <meta property="og:description" content="纯前端网易云音乐批量下载器（仅支持下载非 VIP 歌曲），支持单曲/歌单搜索、歌单 ID 直达、在线试听、FLAC 内置歌词与 ZIP 批量打包。">
-    <!-- 引入 TailwindCSS 用于布局和样式 -->
-    <script src="https://cdn.tailwindcss.com"></script>
-    <!-- 引入 JSZip 用于前端打包 ZIP 文件 -->
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <meta property="og:title" content="网易云音乐批量下载 - 榜单漫游、跨页唱片箱与无损封面歌词内嵌">
+    <meta property="og:description" content="纯前端网易云音乐批量下载器（仅支持下载非 VIP 歌曲），支持分享链接/ID直达、双语歌词舞台、MP3/FLAC 封面歌词内嵌与并发打包。">
     <link rel="icon" href="/favicon.ico" type="image/x-icon">
-    <style>
-        :root {
-            --glass-r: 0;
-            --glass-g: 111;
-            --glass-b: 120;
-            --glass-a: 0.45;
-            --glass-bg: rgba(0, 111, 120, 0.45);
-            --glass-bg-strong: rgba(0, 111, 120, 0.59);
-            --glass-bg-menu: rgba(0, 111, 120, 0.72);
-            --glass-blur: 16px;
-            --glass-blur-strong: 20px;
-            --glass-blur-menu: 22px;
-            --player-h: 0px;
-        }
-
-        * { box-sizing: border-box; }
-
-        body {
-            margin: 0;
-            min-height: 100vh;
-            color: #f8fafc;
-            background-color: #062529;
-            overflow-x: hidden;
-        }
-
-        /* 独立固定背景层（使用 lvh 锁定高度，解决安卓平板上下滑动地址栏伸缩导致背景图缩放） */
-        #bg-layer {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100vh;
-            height: 100lvh;
-            z-index: -2;
-            background-size: cover;
-            background-position: center;
-            background-repeat: no-repeat;
-            pointer-events: none;
-            transform: translate3d(0, 0, 0);
-            backface-visibility: hidden;
-        }
-
-        /* 轻微暗角遮罩，保证不同亮度二次元背景下的文字可读性 */
-        #bg-scrim {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100vh;
-            height: 100lvh;
-            z-index: -1;
-            background: radial-gradient(circle at 50% 0%, rgba(0, 18, 22, 0.14), rgba(0, 18, 22, 0.34));
-            pointer-events: none;
-            transform: translate3d(0, 0, 0);
-        }
-
-        /* 深青液态毛玻璃核心材质：默认 rgba(0, 111, 120, 0.45) · 16px */
-        .dark-glass {
-            background-color: var(--glass-bg);
-            backdrop-filter: blur(var(--glass-blur)) saturate(165%);
-            -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(165%);
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            box-shadow:
-                0 18px 44px -14px rgba(0, 20, 24, 0.45),
-                inset 0 1px 0 rgba(255, 255, 255, 0.24),
-                inset 0 -1px 0 rgba(0, 0, 0, 0.18);
-            color: #f8fafc;
-        }
-
-        /* 沉底播放栏略增不透明度，防止底部内容穿透干扰 */
-        .dark-glass-strong {
-            background-color: var(--glass-bg-strong);
-            backdrop-filter: blur(var(--glass-blur-strong)) saturate(175%);
-            -webkit-backdrop-filter: blur(var(--glass-blur-strong)) saturate(175%);
-            border-top: 1px solid rgba(255, 255, 255, 0.24);
-            box-shadow: 0 -12px 36px -10px rgba(0, 20, 24, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
-            color: #f8fafc;
-        }
-
-        /* 圆角毛玻璃下拉 / 上拉菜单 */
-        .glass-dropdown-menu,
-        .glass-dropup-menu {
-            background-color: var(--glass-bg-menu);
-            backdrop-filter: blur(var(--glass-blur-menu)) saturate(180%);
-            -webkit-backdrop-filter: blur(var(--glass-blur-menu)) saturate(180%);
-            border: 1px solid rgba(255, 255, 255, 0.26);
-            box-shadow:
-                0 18px 40px -10px rgba(0, 16, 22, 0.58),
-                inset 0 1px 0 rgba(255, 255, 255, 0.28);
-            transition: opacity 180ms ease, transform 220ms cubic-bezier(0.16, 1, 0.3, 1), filter 180ms ease;
-        }
-        .glass-dropdown-menu {
-            transform-origin: top right;
-        }
-        .glass-dropdown-menu.dropdown-closed {
-            opacity: 0;
-            pointer-events: none;
-            transform: translateY(-6px) scale(0.95);
-            filter: blur(4px);
-        }
-        .glass-dropup-menu {
-            transform-origin: bottom left;
-        }
-        .glass-dropup-menu.dropdown-closed {
-            opacity: 0;
-            pointer-events: none;
-            transform: translateY(6px) scale(0.95);
-            filter: blur(4px);
-        }
-
-        .dark-input {
-            background: rgba(255, 255, 255, 0.11);
-            border: 1px solid rgba(255, 255, 255, 0.20);
-            color: #ffffff;
-            transition: background-color 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
-        }
-        .dark-input::placeholder { color: rgba(236, 254, 255, 0.62); }
-        .dark-input:focus {
-            outline: none;
-            background: rgba(255, 255, 255, 0.18);
-            border-color: rgba(103, 232, 249, 0.85);
-            box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.22);
-        }
-
-        /* 四级按钮体系 */
-        .tactile {
-            transition: transform 140ms cubic-bezier(0.22, 1, 0.36, 1), background-color 160ms ease, border-color 160ms ease, opacity 160ms ease, box-shadow 160ms ease, filter 160ms ease;
-        }
-        .tactile:active { transform: scale(0.96); }
-
-        /* Tier 1: 核心主行动按钮（靛青色） */
-        .btn-t1,
-        .btn-t1-indigo {
-            background: linear-gradient(180deg, #2775b6 0%, #165e8a 100%);
-            color: #ffffff;
-            border: 1px solid rgba(186, 230, 253, 0.38);
-            box-shadow: 0 8px 22px -6px rgba(22, 94, 138, 0.72), inset 0 1px 0 rgba(255, 255, 255, 0.32);
-            font-weight: 600;
-        }
-        .btn-t1:hover,
-        .btn-t1-indigo:hover { filter: brightness(1.10); }
-
-        /* 开关组件（偏好设置弹窗） */
-        .toggle-switch {
-            position: relative;
-            width: 42px;
-            height: 24px;
-            border-radius: 9999px;
-            background: rgba(255, 255, 255, 0.16);
-            border: 1px solid rgba(255, 255, 255, 0.22);
-            transition: background-color 200ms ease, border-color 200ms ease;
-            cursor: pointer;
-            flex-shrink: 0;
-        }
-        .toggle-switch::after {
-            content: "";
-            position: absolute;
-            top: 2px;
-            left: 2px;
-            width: 18px;
-            height: 18px;
-            border-radius: 50%;
-            background: #ffffff;
-            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.35);
-            transition: transform 220ms cubic-bezier(0.32, 0.72, 0, 1);
-        }
-        .toggle-switch[aria-checked="true"] {
-            background: #177cb0;
-            border-color: rgba(147, 197, 253, 0.55);
-        }
-        .toggle-switch[aria-checked="true"]::after {
-            transform: translateX(18px);
-        }
-
-        /* Tier 2: 次级功能按钮 */
-        .btn-t2 {
-            background: rgba(255, 255, 255, 0.12);
-            color: #ecfeff;
-            border: 1px solid rgba(255, 255, 255, 0.20);
-        }
-        .btn-t2:hover {
-            background: rgba(255, 255, 255, 0.22);
-            border-color: rgba(255, 255, 255, 0.34);
-            color: #ffffff;
-        }
-
-        /* Tier 3: 行内微操作按钮 */
-        .song-row {
-            transition: background-color 160ms ease;
-        }
-        .song-row:hover {
-            background: rgba(255, 255, 255, 0.13);
-        }
-        .btn-t3 {
-            background: rgba(255, 255, 255, 0.08);
-            color: rgba(236, 254, 255, 0.80);
-            border: 1px solid rgba(255, 255, 255, 0.14);
-        }
-        .song-row:hover .btn-t3 {
-            background: rgba(255, 255, 255, 0.18);
-            color: #ffffff;
-            border-color: rgba(255, 255, 255, 0.28);
-        }
-        .btn-t3-dl:hover {
-            background: rgba(16, 185, 129, 0.92) !important;
-            border-color: rgba(52, 211, 153, 0.95) !important;
-            color: #022c22 !important;
-        }
-        .btn-t3-play:hover {
-            background: rgba(34, 211, 238, 0.92) !important;
-            border-color: rgba(103, 232, 249, 0.95) !important;
-            color: #042f2e !important;
-        }
-
-        /* Tier 4: 弱化/鬼影按钮 */
-        .btn-t4 {
-            background: transparent;
-            color: rgba(224, 242, 254, 0.82);
-            border: 1px solid transparent;
-        }
-        .btn-t4:hover {
-            background: rgba(255, 255, 255, 0.12);
-            color: #ffffff;
-        }
-
-        /* 缓动曲线 */
-        .ease-ios { transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1); }
-
-        #app-shell {
-            transition: padding-bottom 340ms cubic-bezier(0.32, 0.72, 0, 1);
-            padding-bottom: calc(92px + var(--player-h));
-        }
-
-        .seg-indicator { transition: transform 280ms cubic-bezier(0.32, 0.72, 0, 1); }
-
-        /* 自定义复选框 */
-        .custom-check {
-            appearance: none;
-            width: 18px;
-            height: 18px;
-            border-radius: 6px;
-            border: 1.5px solid rgba(224, 242, 254, 0.48);
-            background: rgba(255, 255, 255, 0.08);
-            display: grid;
-            place-content: center;
-            cursor: pointer;
-            transition: all 180ms cubic-bezier(0.34, 1.56, 0.64, 1);
-            flex-shrink: 0;
-        }
-        .custom-check::before {
-            content: "";
-            width: 10px;
-            height: 10px;
-            transform: scale(0);
-            transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1);
-            clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
-            background: #042f2e;
-        }
-        .custom-check:checked {
-            background: #22d3ee;
-            border-color: #67e8f9;
-            box-shadow: 0 0 10px rgba(34, 211, 238, 0.45);
-        }
-        .custom-check:checked::before { transform: scale(1); }
-
-        /* 骨架屏 & 列表错峰入场 */
-        @keyframes skelWave {
-            0% { background-position: 200% 0; }
-            100% { background-position: -200% 0; }
-        }
-        .skeleton {
-            background: linear-gradient(90deg, rgba(255,255,255,0.08) 25%, rgba(255,255,255,0.20) 50%, rgba(255,255,255,0.08) 75%);
-            background-size: 200% 100%;
-            animation: skelWave 1.25s infinite linear;
-        }
-        @keyframes rowIn {
-            from { opacity: 0; transform: translateY(10px) scale(0.985); filter: blur(3px); }
-            to   { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
-        }
-        .row-enter { animation: rowIn 280ms cubic-bezier(0.16, 1, 0.3, 1) both; }
-
-        /* 进度流光 & 频谱动画 */
-        @keyframes shimmer {
-            0% { transform: translateX(-100%); }
-            100% { transform: translateX(240%); }
-        }
-        .shimmer-bar::after {
-            content: "";
-            position: absolute;
-            inset: 0;
-            width: 42%;
-            background: linear-gradient(90deg, transparent, rgba(255,255,255,0.55), transparent);
-            animation: shimmer 1.3s infinite linear;
-        }
-        @keyframes eq {
-            0%, 100% { transform: scaleY(0.25); }
-            50% { transform: scaleY(1); }
-        }
-        .eq-bar { transform-origin: bottom; animation: eq 640ms ease-in-out infinite; }
-        .eq-bar:nth-child(2) { animation-delay: 120ms; animation-duration: 520ms; }
-        .eq-bar:nth-child(3) { animation-delay: 250ms; animation-duration: 720ms; }
-        .eq-bar:nth-child(4) { animation-delay: 80ms; animation-duration: 590ms; }
-
-        /* 沉底通栏试听播放栏 */
-        #bottom-player {
-            position: fixed;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            z-index: 55;
-            transform: translateY(100%);
-            transition: transform 380ms cubic-bezier(0.32, 0.72, 0, 1);
-        }
-        #bottom-player.open {
-            transform: translateY(0);
-        }
-        .player-seek-wrap {
-            height: 12px;
-            margin-top: -6px;
-            display: flex;
-            align-items: center;
-            cursor: pointer;
-        }
-        .player-seek-track {
-            height: 3px;
-            transition: height 150ms ease;
-        }
-        .player-seek-wrap:hover .player-seek-track {
-            height: 6px;
-        }
-
-        /* 底部悬浮批量操作坞（自动避让沉底播放栏） */
-        #action-dock {
-            position: fixed;
-            left: 50%;
-            bottom: calc(18px + var(--player-h));
-            z-index: 50;
-            transform: translate(-50%, 16px) scale(0.95);
-            opacity: 0;
-            pointer-events: none;
-            transition: bottom 380ms cubic-bezier(0.32, 0.72, 0, 1), transform 300ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 220ms ease;
-        }
-        #action-dock.visible {
-            transform: translate(-50%, 0) scale(1);
-            opacity: 1;
-            pointer-events: auto;
-        }
-
-        /* 模糊桥接 Modal */
-        .modal-backdrop { transition: opacity 220ms ease; }
-        .modal-card { transition: transform 280ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease, filter 220ms ease; }
-        .modal-hidden { opacity: 0; pointer-events: none; }
-        .modal-hidden .modal-card { opacity: 0; transform: translateY(12px) scale(0.95); filter: blur(5px); }
-
-        /* 音量滑轨 */
-        input[type="range"].vol-slider {
-            -webkit-appearance: none;
-            appearance: none;
-            height: 4px;
-            border-radius: 9999px;
-            background: rgba(255, 255, 255, 0.25);
-            outline: none;
-            cursor: pointer;
-        }
-        input[type="range"].vol-slider::-webkit-slider-thumb {
-            -webkit-appearance: none;
-            width: 12px;
-            height: 12px;
-            border-radius: 50%;
-            background: #ffffff;
-            box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
-        }
-
-        @media (prefers-reduced-motion: reduce) {
-            *, *::before, *::after {
-                animation-duration: 0.01ms !important;
-                transition-duration: 0.01ms !important;
-            }
-        }
-    </style>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="./styles.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
 </head>
-<body class="font-sans antialiased">
-    <div id="bg-layer" style="background-image: url('https://t.alcy.cc/ycy/');"></div>
-    <div id="bg-scrim"></div>
+<body>
+    <!-- 双缓冲防缩放二次元背景层（100lvh 锁定高度，切换时预加载丝滑叠化） -->
+    <div id="bg-stage" aria-hidden="true">
+        <div id="bg-layer-a" class="bg-buffer active" style="background-image: url('https://t.alcy.cc/ycy/');"></div>
+        <div id="bg-layer-b" class="bg-buffer"></div>
+    </div>
+    <div id="bg-ambient-aura" aria-hidden="true"></div>
+    <div id="bg-scrim" aria-hidden="true"></div>
 
-    <!-- 顶部悬浮灵动岛（默认显示「点击设置」，单击打开透明度与歌词偏好设置；实时显示提示文字与下载进度） -->
-    <div class="fixed top-3 left-1/2 -translate-x-1/2 z-50 pointer-events-none px-3 w-full flex justify-center">
-        <div id="dynamic-island"
-             class="pointer-events-auto transition-all duration-400 ease-ios dark-glass overflow-hidden flex items-center cursor-pointer max-w-full"
-             style="min-width: 124px; max-width: min(440px, calc(100vw - 24px)); min-height: 38px; border-radius: 9999px; padding: 6px 16px;"
-             title="单击打开透明度与歌词设置">
+    <!-- 顶部悬浮灵动岛（默认显示「点击设置」，单击进入界面与下载偏好；统一承载提示与并发进度） -->
+    <div class="island-anchor">
+        <div id="dynamic-island" class="dark-glass" title="单击打开界面透明度与内嵌下载设置">
             <!-- 状态 1：空闲就绪 -->
-            <div id="island-idle" class="flex items-center justify-center gap-2 w-full text-xs text-cyan-50 select-none">
-                <span id="island-idle-dot" class="w-2 h-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.85)] shrink-0"></span>
-                <span id="island-idle-text" class="truncate font-medium">点击设置</span>
+            <div id="island-idle" class="island-idle-wrap">
+                <span id="island-idle-dot" class="status-jewel ok"></span>
+                <span id="island-idle-text" style="font-weight: 600;">点击设置</span>
+                <span id="island-playing-eq" class="eq-wrap hidden" style="margin-left: 2px; height: 10px;" aria-hidden="true">
+                    <span class="eq-bar"></span>
+                    <span class="eq-bar"></span>
+                    <span class="eq-bar"></span>
+                </span>
             </div>
 
-            <!-- 状态 2：通知提示文字（取代所有 alert 与右下角 Toast） -->
-            <div id="island-notice" class="hidden items-center justify-center gap-2.5 w-full text-xs select-none">
-                <span id="island-notice-icon" class="w-5 h-5 rounded-full bg-cyan-400/25 text-cyan-200 font-bold flex items-center justify-center shrink-0">i</span>
-                <span id="island-notice-text" class="text-white font-medium truncate"></span>
+            <!-- 状态 2：即时通知 -->
+            <div id="island-notice" class="island-notice-wrap hidden">
+                <span id="island-notice-icon" class="island-notice-badge info">i</span>
+                <span id="island-notice-text" style="font-weight: 600; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"></span>
             </div>
 
-            <!-- 状态 3：批量/单曲下载进度 -->
-            <div id="island-progress-view" class="hidden w-full py-1 space-y-2">
-                <div class="flex items-center gap-3">
-                    <div id="island-cover-box" class="w-9 h-9 rounded-xl bg-white/15 flex items-center justify-center font-bold text-xs shrink-0 overflow-hidden">
+            <!-- 状态 3：并发下载进度中心 -->
+            <div id="island-progress-view" class="island-progress-wrap hidden">
+                <div class="island-progress-top">
+                    <div id="island-cover-box" class="island-cover">
                         <span id="island-cover-fallback">音</span>
                     </div>
-                    <div class="min-w-0 flex-1">
-                        <div class="flex items-center justify-between gap-2">
-                            <span id="island-dl-title" class="text-xs font-semibold truncate text-white">正在准备...</span>
-                            <span id="island-dl-pct" class="text-xs font-mono tabular-nums text-cyan-200 shrink-0">0%</span>
+                    <div style="min-width: 0; flex: 1;">
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                            <span id="island-dl-title" style="font-size: 12px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">正在准备...</span>
+                            <span id="island-dl-pct" class="tabular" style="font-size: 12px; font-weight: 700; color: var(--cyan-bright); flex-shrink: 0;">0%</span>
                         </div>
-                        <div class="flex items-center justify-between gap-2 mt-0.5">
-                            <span id="island-dl-sub" class="text-xs text-cyan-100/75 truncate">准备队列...</span>
-                            <button id="island-cancel-btn" type="button" class="text-xs text-rose-200 hover:text-white shrink-0 px-1">取消</button>
+                        <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 3px;">
+                            <span id="island-dl-sub" style="font-size: 11.5px; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">准备并发队列...</span>
+                            <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                <button id="island-queue-btn" type="button" style="font-size: 11.5px; color: var(--cyan-bright); font-weight: 600; padding: 0 4px;">队列</button>
+                                <button id="island-cancel-btn" type="button" style="font-size: 11.5px; color: #fecdd3; font-weight: 600; padding: 0 4px;">取消</button>
+                            </div>
                         </div>
                     </div>
                 </div>
-                <div class="h-1.5 w-full bg-white/15 rounded-full overflow-hidden relative">
-                    <div id="island-progress-bar" class="h-full bg-gradient-to-r from-sky-400 to-cyan-300 rounded-full relative shimmer-bar transition-all duration-200" style="width: 0%"></div>
+                <div class="island-track-trackbar">
+                    <div id="island-progress-bar" class="shimmer-bar" style="width: 0%;"></div>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 主应用外壳 -->
-    <div id="app-shell" class="min-h-screen flex flex-col pt-16 px-3 sm:px-6">
-        <div class="w-full max-w-4xl mx-auto flex-1 flex flex-col gap-4">
+    <!-- 主应用工作台 -->
+    <div id="app-shell">
+        <div class="studio-container">
 
-            <!-- 顶部搜索液态毛玻璃卡片 -->
-            <header class="dark-glass rounded-[24px] p-4 sm:p-6 space-y-4">
-                <div class="flex flex-wrap items-center justify-between gap-3">
-                    <div class="flex items-center gap-2.5">
-                        <img src="./favicon.ico" alt="网易云音乐批量下载" class="w-9 h-9 rounded-[12px] object-cover shadow-lg border border-white/25 shrink-0">
-                        <div>
-                            <h1 class="text-lg sm:text-xl font-bold tracking-tight leading-tight">网易云音乐批量下载</h1>
-                            <p class="text-xs text-cyan-100/75 mt-0.5">关键词 / 歌单 ID 搜索 · 在线试听 · 仅支持下载非 VIP 歌曲</p>
+            <!-- 顶部琉璃主控卡片 -->
+            <header class="dark-glass masthead-card">
+                <div class="masthead-top">
+                    <div class="brand-identity">
+                        <img src="./favicon.ico" alt="网易云音乐批量下载" class="brand-icon">
+                        <div style="min-width: 0;">
+                            <div class="brand-title-row">
+                                <h1 class="brand-title">网易云音乐批量下载</h1>
+                                <span class="non-vip-pill">仅支持非 VIP 曲目</span>
+                            </div>
+                            <p class="brand-subtitle">支持关键词、分享口令/链接或 ID 智能直达 · MP3 / FLAC 自动内嵌封面与双语歌词</p>
                         </div>
                     </div>
 
-                    <!-- 顶栏右侧：Tier 4 换背景 + Tier 2 API 设置 -->
-                    <div class="flex items-center gap-2">
-                        <button id="rotate-bg-btn" type="button" class="tactile btn-t4 px-2.5 py-1.5 rounded-full text-xs flex items-center gap-1.5" title="切换二次元背景图">
-                            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <!-- 顶栏右侧：探索 / 唱片箱 / 收藏 + 换背景 + API 设置 -->
+                    <nav class="masthead-actions" aria-label="主导航">
+                        <button id="nav-discover-btn" type="button" class="tactile btn-t2 nav-pill-btn is-active" title="浏览官方榜单、精选歌单与热搜">
+                            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 2a10 10 0 100 20 10 10 0 000-20zm3.8 6.2l-2.1 5.5-5.5 2.1 2.1-5.5 5.5-2.1z"></path></svg>
+                            <span>探索</span>
+                        </button>
+                        <button id="nav-favorites-btn" type="button" class="tactile btn-t2 nav-pill-btn" title="查看本地收藏夹">
+                            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z"></path></svg>
+                            <span>收藏</span>
+                            <span id="fav-nav-badge" class="badge-counter tabular hidden">0</span>
+                        </button>
+                        <button id="nav-crate-btn" type="button" class="tactile btn-t2 nav-pill-btn" title="打开跨页待下载唱片箱与并发队列">
+                            <svg width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.1" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>
+                            <span>唱片箱</span>
+                            <span id="crate-nav-badge" class="badge-counter tabular hidden">0</span>
+                        </button>
+                        <button id="rotate-bg-btn" type="button" class="tactile btn-t4 nav-pill-btn" title="丝滑切换二次元背景图">
+                            <svg id="rotate-bg-icon" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z"></path>
                             </svg>
-                            <span class="hidden sm:inline">换背景</span>
+                            <span class="hide-mobile">换背景</span>
                         </button>
-                        <button id="api-settings-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5" title="配置搜索与音频解析 API">
-                            <span id="api-status-dot" class="inline-block w-2 h-2 rounded-full bg-amber-400"></span>
+                        <button id="api-settings-btn" type="button" class="tactile btn-t2 nav-pill-btn" title="配置搜索与音频解析 API">
+                            <span id="api-status-dot" class="status-jewel ok"></span>
                             <span>API 设置</span>
                         </button>
-                    </div>
+                    </nav>
                 </div>
 
-                <!-- 搜索栏（分段切换 + 输入框 + Tier 1 靛青搜索主按钮） -->
-                <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                <!-- 全能智能搜索框（4 维分段 + 链接/ID 自动识别 + 实时联想） -->
+                <div class="omnibox-row">
                     <select id="search-type" class="hidden" aria-label="搜索类型">
                         <option value="1" selected>单曲</option>
                         <option value="1000">歌单</option>
+                        <option value="10">专辑</option>
+                        <option value="100">歌手</option>
                     </select>
-                    <div class="relative grid grid-cols-2 p-1 rounded-[14px] bg-white/10 border border-white/15 shrink-0 sm:w-36 select-none">
-                        <div id="seg-slider" class="seg-indicator absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-[10px] bg-white/25 border border-white/20 shadow-sm"></div>
-                        <button id="tab-song" type="button" class="relative z-10 py-1.5 text-xs font-semibold text-white transition-colors">单曲</button>
-                        <button id="tab-playlist" type="button" class="relative z-10 py-1.5 text-xs font-semibold text-cyan-100/70 transition-colors">歌单</button>
+                    <div class="scope-segmented" role="tablist" aria-label="搜索维度">
+                        <div id="seg-slider" class="seg-indicator"></div>
+                        <button id="tab-song" type="button" role="tab" aria-selected="true" data-type="1" class="scope-tab active">单曲</button>
+                        <button id="tab-playlist" type="button" role="tab" aria-selected="false" data-type="1000" class="scope-tab">歌单</button>
+                        <button id="tab-album" type="button" role="tab" aria-selected="false" data-type="10" class="scope-tab">专辑</button>
+                        <button id="tab-artist" type="button" role="tab" aria-selected="false" data-type="100" class="scope-tab">歌手</button>
                     </div>
 
-                    <div class="relative flex-1 min-w-0">
-                        <input type="text" id="search-input" placeholder="输入关键词搜索，或切换歌单输入 5 位以上歌单 ID 直接跳转" class="dark-input w-full pl-4 pr-9 py-2.5 rounded-[14px] text-sm">
-                        <button id="clear-input-btn" type="button" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 tactile btn-t4 w-6 h-6 rounded-full flex items-center justify-center text-xs" title="清空输入">✕</button>
+                    <div id="omnibox-wrap" class="omnibox-input-wrap">
+                        <svg class="omnibox-lead-icon" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.2-5.2m1.7-4.3a6.5 6.5 0 11-13 0 6.5 6.5 0 0113 0z"></path>
+                        </svg>
+                        <input type="text" id="search-input" autocomplete="off" spellcheck="false"
+                               placeholder="搜索歌名/歌手/专辑，或直接粘贴网易云分享链接 / ID 直达..."
+                               class="dark-input">
+                        <div class="omnibox-right-tools">
+                            <button id="smart-detect-btn" type="button" class="smart-detect-chip hidden" title="点击直接打开识别到的链接或 ID"></button>
+                            <span id="omnibox-kbd-hint" class="kbd-hint hide-mobile">/</span>
+                            <button id="clear-input-btn" type="button" class="tactile btn-t4 clear-btn hidden" title="清空输入">✕</button>
+                        </div>
                     </div>
 
-                    <!-- Tier 1 核心主行动按钮（靛青色） -->
-                    <button id="search-btn" type="button" class="tactile btn-t1 px-5 py-2.5 rounded-[14px] text-sm flex items-center justify-center gap-1.5 shrink-0" title="搜索">
-                        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                    <button id="search-btn" type="button" class="tactile btn-t1" title="执行搜索或直达">
+                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
                         </svg>
-                        <span>搜索</span>
+                        <span id="search-btn-label">搜索</span>
                     </button>
                 </div>
             </header>
 
-            <!-- 主结果液态毛玻璃卡片（搜索后显现） -->
-            <main id="results-card" class="dark-glass rounded-[24px] p-3 sm:p-4 flex-1 flex-col gap-3 hidden">
-                <!-- 工具栏：按上下文分级出现按钮 -->
-                <div class="flex flex-wrap items-center justify-between gap-2.5 px-1 pb-2.5 border-b border-white/15">
-                    <div class="flex items-center gap-2 min-w-0">
-                        <!-- Tier 2 返回歌单列表按钮（仅歌单详情页显示） -->
-                        <button id="back-btn" type="button" class="hidden tactile btn-t2 w-8 h-8 rounded-[10px] items-center justify-center shrink-0" title="返回歌单列表">
-                            <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <!-- 视图 A：开屏音乐探索画布（官方榜单 + 实时热搜 + 精选歌单，告别空白页） -->
+            <section id="discovery-view" class="dark-glass" aria-label="音乐探索">
+                <!-- 1. 实时热搜风向标 -->
+                <div>
+                    <div class="section-header">
+                        <h2 class="section-title">实时热搜风向</h2>
+                        <button id="refresh-discovery-btn" type="button" class="tactile btn-t4" style="font-size: 11.5px; padding: 3px 8px; border-radius: 8px;">刷新探索</button>
+                    </div>
+                    <div id="hot-search-container" class="hot-pills-wrap">
+                        <span class="hot-pill skeleton" style="width: 88px; height: 30px;"></span>
+                        <span class="hot-pill skeleton" style="width: 106px; height: 30px;"></span>
+                        <span class="hot-pill skeleton" style="width: 76px; height: 30px;"></span>
+                        <span class="hot-pill skeleton" style="width: 96px; height: 30px;"></span>
+                        <span class="hot-pill skeleton" style="width: 84px; height: 30px;"></span>
+                    </div>
+                </div>
+
+                <!-- 2. 官方权威榜单直达 -->
+                <div>
+                    <div class="section-header">
+                        <h2 class="section-title">官方权威榜单</h2>
+                        <span class="section-caption">点击进入完整榜单，支持一键筛选非 VIP 曲目打包</span>
+                    </div>
+                    <div id="toplists-container" class="charts-grid">
+                        <div class="chart-tile"><div class="chart-cover-wrap skeleton"></div><div style="flex:1;"><div class="skeleton" style="height:14px;width:70%;border-radius:4px;"></div><div class="skeleton" style="height:11px;width:48%;border-radius:4px;margin-top:7px;"></div></div></div>
+                        <div class="chart-tile"><div class="chart-cover-wrap skeleton"></div><div style="flex:1;"><div class="skeleton" style="height:14px;width:70%;border-radius:4px;"></div><div class="skeleton" style="height:11px;width:48%;border-radius:4px;margin-top:7px;"></div></div></div>
+                        <div class="chart-tile"><div class="chart-cover-wrap skeleton"></div><div style="flex:1;"><div class="skeleton" style="height:14px;width:70%;border-radius:4px;"></div><div class="skeleton" style="height:11px;width:48%;border-radius:4px;margin-top:7px;"></div></div></div>
+                        <div class="chart-tile"><div class="chart-cover-wrap skeleton"></div><div style="flex:1;"><div class="skeleton" style="height:14px;width:70%;border-radius:4px;"></div><div class="skeleton" style="height:11px;width:48%;border-radius:4px;margin-top:7px;"></div></div></div>
+                    </div>
+                </div>
+
+                <!-- 3. 精选歌单漫游 -->
+                <div>
+                    <div class="section-header">
+                        <h2 class="section-title">精选歌单漫游</h2>
+                        <span class="section-caption">点击浏览详情与在线试听</span>
+                    </div>
+                    <div id="curated-playlists-container" class="curated-grid">
+                        <div class="curated-card"><div class="curated-art skeleton"></div><div class="skeleton" style="height:13px;width:85%;border-radius:4px;"></div></div>
+                        <div class="curated-card"><div class="curated-art skeleton"></div><div class="skeleton" style="height:13px;width:80%;border-radius:4px;"></div></div>
+                        <div class="curated-card"><div class="curated-art skeleton"></div><div class="skeleton" style="height:13px;width:75%;border-radius:4px;"></div></div>
+                        <div class="curated-card"><div class="curated-art skeleton"></div><div class="skeleton" style="height:13px;width:88%;border-radius:4px;"></div></div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 视图 B：结果与详情工作台（搜索 / 榜单 / 歌单 / 专辑 / 歌手 / 收藏夹） -->
+            <main id="results-card" class="dark-glass hidden">
+                <!-- 歌单 / 专辑 / 歌手 详情页头部横幅（按需显现） -->
+                <div id="detail-hero" class="detail-hero hidden">
+                    <img id="detail-hero-cover" src="" alt="封面" referrerpolicy="no-referrer" class="detail-hero-cover">
+                    <div class="detail-hero-body">
+                        <span id="detail-hero-kicker" class="detail-hero-kicker">PLAYLIST</span>
+                        <h2 id="detail-hero-title" class="detail-hero-title">--</h2>
+                        <div id="detail-hero-meta" class="detail-hero-meta">--</div>
+                    </div>
+                    <div class="detail-hero-actions">
+                        <button id="hero-play-free-btn" type="button" class="tactile btn-t1 tool-chip" title="从第一首非 VIP 曲目开始连续试听">
+                            <svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+                            <span>播放非 VIP</span>
+                        </button>
+                        <button id="hero-select-free-btn" type="button" class="tactile btn-t2 tool-chip" title="一键将全部非 VIP 可完整下载曲目加入唱片箱">
+                            <span>+ 全选非 VIP</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 精密工具栏 -->
+                <div class="results-toolbar">
+                    <div class="toolbar-left">
+                        <button id="back-btn" type="button" class="tactile btn-t2 hidden" style="width: 32px; height: 32px; border-radius: 10px; align-items: center; justify-content: center; flex-shrink: 0;" title="返回上一视图">
+                            <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7"></path>
                             </svg>
                         </button>
-                        <div class="min-w-0">
-                            <h2 id="list-heading" class="text-sm font-bold truncate">搜索结果</h2>
-                            <p id="list-subheading" class="text-xs text-cyan-100/75 truncate">悬停行可点亮单曲下载与试听，勾选唤出底部操作坞</p>
+                        <div class="toolbar-heading-group">
+                            <h2 id="list-heading">搜索结果</h2>
+                            <p id="list-subheading">勾选曲目自动加入跨页唱片箱 · 点击歌手或专辑可深度漫游</p>
                         </div>
                     </div>
 
-                    <!-- Tier 2 次级控制区：自定义圆角毛玻璃音质下拉 + 分级全选 -->
-                    <div class="flex flex-wrap items-center gap-2">
-                        <!-- 隐藏原生 select 保持值兼容 -->
-                        <select id="quality-select" class="hidden" aria-label="音质选择">
+                    <div class="toolbar-controls">
+                        <!-- 列表内即时筛选与非 VIP 过滤 -->
+                        <div id="inline-filter-box" class="inline-filter-wrap">
+                            <input type="text" id="inline-filter-input" placeholder="筛选本页曲目..." class="dark-input">
+                            <button id="inline-filter-clear" type="button" class="tactile btn-t4 hidden" style="position: absolute; right: 5px; width: 20px; height: 20px; border-radius: 50%; font-size: 10px; display: flex; align-items: center; justify-content: center;">✕</button>
+                        </div>
+
+                        <button id="filter-nonvip-btn" type="button" class="tactile btn-t2 tool-chip" title="仅显示非 VIP 可完整下载曲目">
+                            <span>仅看非 VIP</span>
+                        </button>
+
+                        <!-- 隐藏原生 select 兼容值读写 -->
+                        <select id="quality-select" class="hidden" aria-label="全局下载音质">
                             <option value="128">标准 (128k)</option>
                             <option value="192">较高 (192k)</option>
                             <option value="320" selected>极高 (320k)</option>
                             <option value="2000">无损 (FLAC)</option>
                         </select>
-                        <!-- 自定义圆角毛玻璃下拉组件 -->
-                        <div id="quality-dropdown" class="relative">
-                            <button id="quality-dropdown-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium flex items-center gap-2 min-w-[116px] justify-between" aria-haspopup="listbox" aria-expanded="false" title="选择全局下载与默认音质">
+                        <div id="quality-dropdown">
+                            <button id="quality-dropdown-btn" type="button" class="tactile btn-t2 tool-chip" aria-haspopup="listbox" aria-expanded="false" title="选择全局批量与默认下载音质">
                                 <span id="quality-dropdown-label">极高 (320k)</span>
-                                <svg id="quality-dropdown-arrow" class="w-3.5 h-3.5 opacity-80 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+                                <svg id="quality-dropdown-arrow" width="13" height="13" style="opacity: 0.8; transition: transform 200ms ease;" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"></path>
                                 </svg>
                             </button>
-                            <div id="quality-dropdown-menu" class="glass-dropdown-menu dropdown-closed absolute right-0 mt-2 w-40 rounded-[16px] p-1.5 z-40 space-y-0.5" role="listbox"></div>
                         </div>
 
-                        <button id="select-page-btn" type="button" class="tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium">全选本页</button>
-                        <button id="select-all-btn" type="button" class="hidden tactile btn-t2 px-3 py-1.5 rounded-[12px] text-xs font-medium text-cyan-200 border-cyan-300/35">全选全部</button>
+                        <button id="select-free-page-btn" type="button" class="tactile btn-t2 tool-chip" title="勾选本页所有非 VIP 曲目">选本页非VIP</button>
+                        <button id="select-page-btn" type="button" class="tactile btn-t2 tool-chip">全选本页</button>
+                        <button id="select-all-btn" type="button" class="tactile btn-t2 tool-chip hidden" style="color: var(--cyan-bright); border-color: rgba(103,232,249,0.38);">全选全部</button>
                     </div>
                 </div>
 
-                <!-- 列表容器 -->
-                <div id="search-results" class="space-y-1 flex-1"></div>
+                <!-- 曲目 / 歌单 / 专辑 / 歌手 列表容器 -->
+                <div id="search-results"></div>
 
-                <!-- 分页容器 -->
-                <div id="pagination" class="pt-2.5 border-t border-white/15 flex flex-wrap items-center justify-center gap-1.5 text-xs hidden"></div>
+                <!-- 分页导航 -->
+                <div id="pagination" class="hidden"></div>
             </main>
 
             <!-- 极简页脚 -->
-            <footer class="text-center py-2 text-xs text-cyan-100/75 mt-auto" id="footer">
-                BY <a href="https://enashpinal.pages.dev" target="_blank" rel="noreferrer" class="underline underline-offset-2 hover:text-white">Enashpinal</a>
+            <footer id="footer">
+                BY <a href="https://enashpinal.pages.dev" target="_blank" rel="noreferrer">Enashpinal</a>
+                <span class="hide-mobile" style="opacity: 0.65;"> · 快捷键：/ 搜索 · Space 播放暂停 · L 沉浸歌词</span>
             </footer>
         </div>
     </div>
 
-    <!-- 底部悬浮批量操作坞（仅勾选 >=1 项时弹簧升起；按钮为靛青色） -->
-    <div id="action-dock" class="dark-glass rounded-full px-4 py-2 flex items-center gap-3 text-xs shadow-2xl">
-        <span class="font-medium whitespace-nowrap">已选 <strong id="dock-count" class="font-mono tabular-nums text-cyan-200">0</strong> <span id="dock-unit">首</span></span>
-        <span class="h-3.5 w-px bg-white/20"></span>
-        <span id="dock-quality-label" class="text-cyan-100/85 hidden sm:inline">极高 (320k)</span>
-        <button id="dock-clear-btn" type="button" class="tactile btn-t4 px-2 py-1 rounded-full text-xs">清空</button>
-        <button id="download-btn" type="button" class="tactile btn-t1-indigo px-3.5 py-1.5 rounded-full text-xs flex items-center gap-1.5 whitespace-nowrap">
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+    <!-- 底部悬浮跨页唱片箱操作坞（勾选 >=1 项时弹簧升起，跨搜索/跨歌单持久保留） -->
+    <div id="action-dock" class="dark-glass">
+        <button id="dock-inspect-btn" type="button" class="tactile dock-inspect-btn" title="点击查看与编辑待下载唱片箱明细">
+            <span>唱片箱</span>
+            <strong id="dock-count" class="tabular" style="color: var(--cyan-bright);">0</strong>
+            <span id="dock-unit">首</span>
+        </button>
+        <span class="dock-divider"></span>
+        <span id="dock-quality-label" class="hide-mobile" style="color: var(--text-secondary);">极高 (320k)</span>
+        <button id="dock-clear-btn" type="button" class="tactile btn-t4" style="padding: 5px 9px; border-radius: 999px; font-size: 12px; white-space: nowrap; flex-shrink: 0;">清空</button>
+        <button id="download-btn" type="button" class="tactile btn-t1" style="padding: 7px 14px; border-radius: 999px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;">
+            <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
             </svg>
             <span id="dock-action-text">打包下载 ZIP</span>
         </button>
     </div>
 
-    <!-- 沉底通栏试听播放栏（占满底端 100%，使用真实音频原时长，歌名右侧支持独立音质上拉选择） -->
+    <!-- 沉浸式黑胶与双语同步歌词舞台（点击播放栏封面或「词」按钮滑出） -->
+    <section id="lyrics-stage" aria-label="沉浸式同步歌词舞台">
+        <div class="stage-grid">
+            <!-- 左：黑胶唱盘 + 高清封套 + 实时声学频谱 -->
+            <div class="stage-artwork-col">
+                <div class="vinyl-turntable">
+                    <div class="vinyl-disc" aria-hidden="true"></div>
+                    <img id="stage-cover" src="" alt="专辑封面" class="stage-sleeve-img">
+                </div>
+                <canvas id="stage-spectrum-canvas" width="580" height="92" aria-hidden="true"></canvas>
+                <div style="text-align: center; max-width: 320px;">
+                    <div id="stage-song-title" style="font-size: 16.5px; font-weight: 700; line-height: 1.35; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">未在播放</div>
+                    <div id="stage-song-meta" style="font-size: 12.5px; color: var(--text-secondary); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
+                </div>
+            </div>
+
+            <!-- 右：双语逐行高亮弹簧滚动歌词流 -->
+            <div class="stage-lyrics-col">
+                <div class="stage-topbar">
+                    <div style="min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden;">
+                        <span id="stage-mobile-title" style="font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">同步歌词</span>
+                        <span id="stage-lyric-hint" style="font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">双语同步歌词 · 点击任意行跳转播放进度</span>
+                    </div>
+                    <div style="display: flex; align-items: center; gap: 7px; flex-shrink: 0;">
+                        <button id="stage-trans-toggle" type="button" class="tactile btn-t2 is-active" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px;" title="显示或隐藏双语翻译歌词">译文</button>
+                        <button id="stage-export-lrc-btn" type="button" class="tactile btn-t2" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px;" title="单独保存当前曲目 .lrc 歌词文件">导出 .lrc</button>
+                        <button id="stage-close-btn" type="button" class="tactile btn-t2" style="width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px;" title="收起歌词舞台 (Esc / L)">✕</button>
+                    </div>
+                </div>
+
+                <div id="lyrics-scroll-viewport" class="lyrics-scroll-viewport">
+                    <div class="lyric-line active"><div class="lyric-orig">选择一首曲目开始试听，即可体验逐行同步双语歌词</div></div>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <!-- 沉底通栏试听播放栏（占满底端 100%，真实原曲时长，歌名右侧配备独立音质上拉窗口） -->
     <div id="bottom-player" class="dark-glass-strong">
         <audio id="preview-audio" preload="metadata" referrerpolicy="no-referrer"></audio>
-        <!-- 顶部贴边可拖动进度条 -->
-        <div id="bp-seek-wrap" class="player-seek-wrap w-full" title="点击拖动播放进度">
-            <div class="player-seek-track w-full bg-white/15 relative overflow-hidden">
-                <div id="bp-progress" class="h-full bg-gradient-to-r from-[#2775b6] to-cyan-300 transition-all duration-100" style="width: 0%"></div>
+
+        <!-- 顶部贴边可拖拽进度条（悬停预览时间点与对应歌词） -->
+        <div id="bp-seek-wrap" class="player-seek-wrap" title="点击或拖动跳转播放进度">
+            <div class="player-seek-track">
+                <div id="bp-progress"></div>
             </div>
         </div>
 
-        <div class="max-w-6xl mx-auto px-4 sm:px-6 py-2.5 flex items-center justify-between gap-3 sm:gap-5">
-            <!-- 左：封面 + 曲名 + 音质上拉按钮 + 频谱 -->
-            <div class="flex items-center gap-3 min-w-0 flex-1 sm:flex-initial sm:w-80 md:w-96">
-                <img id="bp-cover" src="" alt="封面" class="w-11 h-11 rounded-[10px] object-cover shrink-0 shadow-md bg-white/10">
-                <div class="min-w-0 flex-1">
-                    <div class="flex items-center gap-1.5 min-w-0">
-                        <span id="bp-title" class="text-sm font-semibold truncate text-white">未在播放</span>
-                        <!-- 试听 & 当前曲目独立音质上拉选择 -->
-                        <div id="bp-quality-dropdown" class="relative shrink-0">
-                            <button id="bp-quality-btn" type="button" class="tactile btn-t2 px-2 py-0.5 rounded-[8px] text-[11px] font-semibold flex items-center gap-1 whitespace-nowrap" aria-haspopup="listbox" aria-expanded="false" title="调整试听与当前歌曲下载音质">
+        <div class="player-inner">
+            <!-- 左：封面（点击展开歌词舞台） + 歌名 + 独立音质上拉按钮 + 频谱 + 歌手 -->
+            <div class="player-left">
+                <button id="bp-cover-btn" type="button" class="tactile player-cover-btn" title="展开 / 收起沉浸式歌词舞台 (L)">
+                    <img id="bp-cover" src="" alt="封面">
+                    <span class="player-cover-expand-hint">
+                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path></svg>
+                    </span>
+                </button>
+                <div class="player-meta">
+                    <div class="player-title-row">
+                        <span id="bp-title">未在播放</span>
+                        <div id="bp-quality-dropdown" style="position: relative; flex-shrink: 0;">
+                            <button id="bp-quality-btn" type="button" class="tactile btn-t2" aria-haspopup="listbox" aria-expanded="false" title="调整试听与当前歌曲下载音质（不影响全局批量音质）">
                                 <span id="bp-quality-label">320k</span>
-                                <svg id="bp-quality-arrow" class="w-3 h-3 opacity-80 transition-transform duration-200" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
+                                <svg id="bp-quality-arrow" width="11" height="11" style="opacity: 0.85; transition: transform 200ms ease;" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path>
                                 </svg>
                             </button>
                         </div>
-                        <div id="bp-eq" class="flex items-end gap-0.5 h-3 shrink-0 opacity-20">
-                            <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
-                            <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
-                            <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
-                            <span class="eq-bar w-0.5 h-full bg-cyan-300 rounded-full"></span>
+                        <div id="bp-eq" class="eq-wrap" style="opacity: 0.2;">
+                            <span class="eq-bar"></span>
+                            <span class="eq-bar"></span>
+                            <span class="eq-bar"></span>
+                            <span class="eq-bar"></span>
                         </div>
                     </div>
-                    <p id="bp-artist" class="text-xs text-cyan-100/75 truncate mt-0.5">--</p>
+                    <div id="bp-artist" class="player-sub-row">--</div>
                 </div>
             </div>
 
-            <!-- 中：上一首 / 播放暂停 / 下一首 + 真实时长 -->
-            <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-                <button id="bp-prev-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-full hidden sm:flex items-center justify-center" title="上一首">
-                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
+            <!-- 中：播放模式 / 上一首 / 播放暂停 / 下一首 + 真实时长 -->
+            <div class="player-center">
+                <button id="bp-mode-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="播放模式：列表循环">
+                    <svg id="bp-mode-icon" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M17 1l4 4-4 4M3 11V9a4 4 0 014-4h14M7 23l-4-4 4-4m14-2v2a4 4 0 01-4 4H3"></path>
+                    </svg>
                 </button>
-                <button id="bp-play-btn" type="button" class="tactile w-10 h-10 rounded-full bg-white text-slate-950 hover:scale-105 flex items-center justify-center shadow-lg" title="播放 / 暂停">
-                    <svg id="bp-play-icon" class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+                <button id="bp-prev-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="上一首">
+                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
                 </button>
-                <button id="bp-next-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-full hidden sm:flex items-center justify-center" title="下一首">
-                    <svg class="w-4 h-4" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+                <button id="bp-play-btn" type="button" class="tactile" title="播放 / 暂停 (Space)">
+                    <svg id="bp-play-icon" width="17" height="17" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
                 </button>
-                <span id="bp-time" class="hidden md:inline text-xs font-mono tabular-nums text-cyan-100/85 ml-1">00:00 / --:--</span>
+                <button id="bp-next-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="下一首">
+                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+                </button>
+                <span id="bp-time" class="tabular hide-mobile" style="font-size: 11.5px; color: var(--text-secondary); margin-left: 4px;">00:00 / --:--</span>
             </div>
 
-            <!-- 右：下载当前曲目 + 音量 + 关闭 -->
-            <div class="flex items-center justify-end gap-2 sm:w-56 md:w-64 shrink-0">
-                <button id="bp-download-btn" type="button" class="tactile btn-t2 px-2.5 py-1.5 rounded-full text-xs flex items-center gap-1.5" title="按当前试听音质下载此曲">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <!-- 右：歌词舞台切换 + 下载当前曲目 + 音量 + 关闭 -->
+            <div class="player-right">
+                <button id="bp-lyrics-btn" type="button" class="tactile btn-t2" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;" title="展开 / 收起同步歌词舞台 (L)">词</button>
+                <button id="bp-download-btn" type="button" class="tactile btn-t2" style="padding: 6px 11px; border-radius: 999px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px;" title="按试听栏所选音质下载当前歌曲">
+                    <svg width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
                     </svg>
-                    <span class="hidden sm:inline">下载此曲</span>
+                    <span class="hide-mobile">下载此曲</span>
                 </button>
-                <div class="hidden lg:flex items-center gap-1.5 text-cyan-100/85">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <div class="hide-mobile" style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
+                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07"></path>
                     </svg>
-                    <input id="bp-volume" type="range" min="0" max="100" value="85" class="vol-slider w-16" title="音量">
+                    <input id="bp-volume" type="range" min="0" max="100" value="85" class="studio-slider" style="width: 62px;" title="音量">
                 </div>
-                <button id="bp-close-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-full flex items-center justify-center text-xs" title="关闭播放栏">✕</button>
+                <button id="bp-close-btn" type="button" class="tactile btn-t4 circle-action-btn" style="font-size: 12px;" title="关闭播放栏">✕</button>
             </div>
         </div>
     </div>
 
-    <!-- 底部试听栏独立音质上拉菜单（独立顶层固定定位，避免受父级 backdrop-filter 阻断毛玻璃模糊） -->
-    <div id="bp-quality-menu" class="glass-dropup-menu dropdown-closed fixed w-44 rounded-[16px] p-1.5 space-y-0.5" style="z-index: 58;" role="listbox"></div>
+    <!-- 顶层固定定位毛玻璃浮层（避免受父容器 backdrop-filter 阻断，呈现真实背景折射） -->
+    <div id="omnibox-popover" class="glass-popover popover-closed" role="listbox"></div>
+    <div id="quality-dropdown-menu" class="glass-popover popover-closed" style="position: fixed; z-index: 58; width: 164px; border-radius: 16px; padding: 6px;" role="listbox"></div>
+    <div id="bp-quality-menu" class="glass-popover dropup popover-closed" style="position: fixed; z-index: 58; width: 178px; border-radius: 16px; padding: 6px;" role="listbox"></div>
+    <div id="bp-seek-tooltip" class="glass-popover hidden">00:00</div>
 
-    <!-- 弹窗 1：外观透明度与歌词设置（单击顶部灵动岛打开；轻遮罩不遮挡主页面实时预览） -->
-    <div id="prefs-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/15" style="z-index: 60;">
-        <div class="modal-card dark-glass rounded-[24px] w-full max-w-md p-5 sm:p-6 space-y-5">
-            <div class="flex items-start justify-between gap-3">
+    <!-- 弹窗 1：界面透明度、琉璃色调与内嵌下载设置（单击顶部灵动岛打开） -->
+    <div id="prefs-modal" class="modal-backdrop bg-dim-light modal-hidden">
+        <div class="modal-card dark-glass" style="max-width: 460px; display: flex; flex-direction: column; gap: 16px;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;">
                 <div>
-                    <h2 class="text-base font-bold text-white">界面透明度与下载偏好</h2>
-                    <p class="text-xs text-cyan-100/75 mt-0.5">拖动滑轨可实时预览主页面效果，关闭后自动保持</p>
+                    <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #fff;">界面光学质感与下载偏好</h2>
+                    <p style="margin: 3px 0 0; font-size: 12px; color: var(--text-secondary);">拖动滑轨实时折射预览主界面，自动持久化保存</p>
                 </div>
-                <button id="close-prefs-modal-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-[10px] flex items-center justify-center text-xs" title="关闭">✕</button>
+                <button id="close-prefs-modal-btn" type="button" class="tactile btn-t4" style="width: 30px; height: 30px; border-radius: 10px; font-size: 12px;">✕</button>
             </div>
 
-            <!-- 透明度与模糊度滑轨 -->
-            <div class="space-y-3.5 text-xs">
-                <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                        <span class="font-semibold text-cyan-50">毛玻璃透明度</span>
-                        <span id="prefs-alpha-val" class="font-mono tabular-nums text-cyan-200">0.45</span>
+            <!-- 透明度、模糊度与琉璃基色 -->
+            <div style="display: flex; flex-direction: column; gap: 12px; font-size: 12px;">
+                <div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+                        <span style="font-weight: 600;">毛玻璃透明度</span>
+                        <span id="prefs-alpha-val" class="tabular" style="color: var(--cyan-bright);">0.45</span>
                     </div>
-                    <input id="prefs-alpha-slider" type="range" min="5" max="90" value="45" class="vol-slider w-full">
+                    <input id="prefs-alpha-slider" type="range" min="5" max="90" value="45" class="studio-slider" style="width: 100%;">
                 </div>
-                <div class="space-y-1.5">
-                    <div class="flex items-center justify-between">
-                        <span class="font-semibold text-cyan-50">毛玻璃模糊度</span>
-                        <span id="prefs-blur-val" class="font-mono tabular-nums text-cyan-200">16px</span>
+                <div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 6px;">
+                        <span style="font-weight: 600;">毛玻璃模糊度</span>
+                        <span id="prefs-blur-val" class="tabular" style="color: var(--cyan-bright);">16px</span>
                     </div>
-                    <input id="prefs-blur-slider" type="range" min="0" max="32" value="16" class="vol-slider w-full">
+                    <input id="prefs-blur-slider" type="range" min="0" max="32" value="16" class="studio-slider" style="width: 100%;">
                 </div>
-            </div>
-
-            <!-- 封面、歌词下载与内嵌开关 -->
-            <div class="space-y-3 pt-3 border-t border-white/15 text-xs">
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <div class="font-semibold text-white">内嵌专辑封面（MP3 / FLAC）</div>
-                        <p class="text-cyan-100/70 mt-0.5">下载 MP3 / FLAC 时自动写入高清封面与歌曲标签</p>
+                <div>
+                    <div style="margin-bottom: 6px; font-weight: 600;">琉璃色调预设</div>
+                    <div id="tint-swatch-group" class="tint-swatch-grid">
+                        <button type="button" data-tint="teal" class="tactile tint-swatch-btn active">
+                            <span class="tint-dot" style="background: rgb(0, 111, 120);"></span><span>深青默认</span>
+                        </button>
+                        <button type="button" data-tint="obsidian" class="tactile tint-swatch-btn">
+                            <span class="tint-dot" style="background: rgb(14, 24, 32);"></span><span>玄墨黑曜</span>
+                        </button>
+                        <button type="button" data-tint="ocean" class="tactile tint-swatch-btn">
+                            <span class="tint-dot" style="background: rgb(12, 68, 108);"></span><span>沧海靛蓝</span>
+                        </button>
+                        <button type="button" data-tint="pine" class="tactile tint-swatch-btn">
+                            <span class="tint-dot" style="background: rgb(10, 86, 74);"></span><span>松烟墨绿</span>
+                        </button>
                     </div>
-                    <button id="toggle-embed-cover" type="button" role="switch" aria-checked="true" class="toggle-switch" title="开关 MP3/FLAC 内嵌专辑封面"></button>
-                </div>
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <div class="font-semibold text-white">FLAC 内置歌词</div>
-                        <p class="text-cyan-100/70 mt-0.5">下载无损 FLAC 时自动将 LRC 歌词写入音频标签（LYRICS）</p>
-                    </div>
-                    <button id="toggle-flac-lyrics" type="button" role="switch" aria-checked="true" class="toggle-switch" title="开关 FLAC 内置歌词"></button>
-                </div>
-                <div class="flex items-center justify-between gap-3">
-                    <div>
-                        <div class="font-semibold text-white">同时下载 .lrc 歌词文件</div>
-                        <p class="text-cyan-100/70 mt-0.5">单曲额外保存 .lrc，批量打包时与音频一同写入 ZIP</p>
-                    </div>
-                    <button id="toggle-download-lrc" type="button" role="switch" aria-checked="false" class="toggle-switch" title="开关同时下载 .lrc 文件"></button>
                 </div>
             </div>
 
-            <div class="flex items-center justify-between gap-2 pt-3 border-t border-white/15">
-                <button id="reset-prefs-btn" type="button" class="tactile btn-t4 px-3 py-1.5 rounded-[10px] text-xs">恢复默认</button>
-                <button id="done-prefs-btn" type="button" class="tactile btn-t1 px-4 py-2 rounded-[12px] text-xs">完成</button>
+            <!-- 封面、歌词、VIP 跳过与并发命名偏好 -->
+            <div style="display: flex; flex-direction: column; gap: 11px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14); font-size: 12px;">
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <div style="font-weight: 600; color: #fff;">内嵌专辑封面（MP3 / FLAC）</div>
+                        <div style="color: var(--text-secondary); margin-top: 2px;">自动写入 800×800 高清封面与标题/歌手/专辑标签</div>
+                    </div>
+                    <button id="toggle-embed-cover" type="button" role="switch" aria-checked="true" class="toggle-switch"></button>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <div style="font-weight: 600; color: #fff;">音频内置同步歌词（FLAC & MP3）</div>
+                        <div style="color: var(--text-secondary); margin-top: 2px;">FLAC 写入 Vorbis LYRICS，MP3 写入 ID3v2 USLT 标签</div>
+                    </div>
+                    <button id="toggle-flac-lyrics" type="button" role="switch" aria-checked="true" class="toggle-switch"></button>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <div style="font-weight: 600; color: #fff;">合并双语翻译歌词</div>
+                        <div style="color: var(--text-secondary); margin-top: 2px;">外语歌曲存在中文译文时，自动与原时间轴合并</div>
+                    </div>
+                    <button id="toggle-bilingual-lyrics" type="button" role="switch" aria-checked="true" class="toggle-switch"></button>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <div style="font-weight: 600; color: #fff;">批量打包自动跳过 VIP 试听曲目</div>
+                        <div style="color: var(--text-secondary); margin-top: 2px;">防止 30 秒试听片段混入批量 ZIP 压缩包</div>
+                    </div>
+                    <button id="toggle-skip-vip" type="button" role="switch" aria-checked="true" class="toggle-switch"></button>
+                </div>
+
+                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px;">
+                    <div>
+                        <div style="font-weight: 600; color: #fff;">同时下载独立 .lrc 歌词文件</div>
+                        <div style="color: var(--text-secondary); margin-top: 2px;">单曲额外保存 .lrc，批量打包时一并写入 ZIP</div>
+                    </div>
+                    <button id="toggle-download-lrc" type="button" role="switch" aria-checked="false" class="toggle-switch"></button>
+                </div>
+
+                <div style="display: grid; grid-template-columns: 1fr 112px; gap: 10px; padding-top: 4px;">
+                    <div>
+                        <label for="prefs-filename-tpl" style="display: block; font-weight: 600; margin-bottom: 5px;">文件命名格式</label>
+                        <select id="prefs-filename-tpl" class="dark-input" style="width: 100%; height: 34px; border-radius: 10px; padding: 0 10px; font-size: 12px;">
+                            <option value="title-artist">歌名 - 歌手</option>
+                            <option value="artist-title">歌手 - 歌名</option>
+                            <option value="index-title-artist">序号 - 歌名 - 歌手</option>
+                            <option value="title-artist-album">歌名 - 歌手 - 专辑</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="prefs-concurrency" style="display: block; font-weight: 600; margin-bottom: 5px;">并发下载数</label>
+                        <select id="prefs-concurrency" class="dark-input" style="width: 100%; height: 34px; border-radius: 10px; padding: 0 10px; font-size: 12px;">
+                            <option value="1">1 线程</option>
+                            <option value="2">2 线程</option>
+                            <option value="3" selected>3 线程</option>
+                            <option value="4">4 线程</option>
+                        </select>
+                    </div>
+                </div>
+            </div>
+
+            <div style="display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14);">
+                <button id="reset-prefs-btn" type="button" class="tactile btn-t4" style="padding: 7px 12px; border-radius: 10px; font-size: 12px;">恢复默认</button>
+                <button id="done-prefs-btn" type="button" class="tactile btn-t1" style="padding: 8px 18px; border-radius: 12px; font-size: 12px;">完成</button>
             </div>
         </div>
     </div>
 
-    <!-- 弹窗 2：API 接口设置弹窗 -->
-    <div id="api-settings-modal" class="fixed inset-0 flex items-center justify-center p-4 modal-backdrop modal-hidden bg-black/45 backdrop-blur-sm" style="z-index: 60;">
-        <div class="modal-card dark-glass rounded-[24px] w-full max-w-lg p-5 sm:p-6 space-y-4">
-            <div class="flex items-start justify-between gap-3">
+    <!-- 弹窗 2：跨页待下载唱片箱与并发任务管理器 -->
+    <div id="crate-modal" class="modal-backdrop bg-dim-strong modal-hidden">
+        <div class="modal-card dark-glass" style="max-width: 560px; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;">
                 <div>
-                    <h2 class="text-base font-bold text-white">API 接口设置</h2>
-                    <p class="text-xs text-cyan-100/75 mt-0.5">配置仅保存在浏览器本地（localStorage），留空或恢复默认即使用 config.js 配置。</p>
+                    <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #fff;">跨页待下载唱片箱 & 队列状态</h2>
+                    <p id="crate-summary-text" style="margin: 3px 0 0; font-size: 12px; color: var(--text-secondary);">跨搜索、专辑与歌单勾选的曲目都会保留在此</p>
                 </div>
-                <button id="close-api-modal-btn" type="button" class="tactile btn-t4 w-8 h-8 rounded-[10px] flex items-center justify-center text-xs" title="关闭">✕</button>
+                <button id="close-crate-modal-btn" type="button" class="tactile btn-t4" style="width: 30px; height: 30px; border-radius: 10px; font-size: 12px;">✕</button>
             </div>
 
-            <div id="api-config-source" class="text-xs px-3 py-2 rounded-[12px] bg-white/10 border border-white/15 text-cyan-50"></div>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 7px;">
+                <button id="crate-remove-vip-btn" type="button" class="tactile btn-t2" style="padding: 5px 11px; border-radius: 10px; font-size: 11.5px;">移除 VIP 曲目</button>
+                <button id="crate-retry-failed-btn" type="button" class="tactile btn-t2 hidden" style="padding: 5px 11px; border-radius: 10px; font-size: 11.5px; color: #fecdd3; border-color: rgba(251,113,133,0.45);">重试失败项</button>
+                <button id="crate-export-list-btn" type="button" class="tactile btn-t2" style="padding: 5px 11px; border-radius: 10px; font-size: 11.5px;">导出清单 (.m3u8)</button>
+                <button id="crate-clear-all-btn" type="button" class="tactile btn-t4" style="padding: 5px 11px; border-radius: 10px; font-size: 11.5px; margin-left: auto;">清空唱片箱</button>
+            </div>
 
-            <div class="space-y-3.5 text-xs">
+            <div id="crate-items-list" class="crate-list"></div>
+
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14);">
+                <button id="crate-direct-dl-btn" type="button" class="tactile btn-t2" style="padding: 8px 14px; border-radius: 12px; font-size: 12px;" title="无需解压 ZIP，直接逐首保存音频文件到本地（适合平板与手机）">
+                    逐首直存本地
+                </button>
+                <button id="crate-zip-dl-btn" type="button" class="tactile btn-t1" style="padding: 8px 18px; border-radius: 12px; font-size: 12px; display: inline-flex; align-items: center; gap: 6px;">
+                    <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path></svg>
+                    <span>并发打包下载 ZIP</span>
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 弹窗 3：API 接口配置与延迟检测 -->
+    <div id="api-settings-modal" class="modal-backdrop bg-dim-strong modal-hidden">
+        <div class="modal-card dark-glass" style="max-width: 510px; display: flex; flex-direction: column; gap: 14px;">
+            <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;">
                 <div>
-                    <label for="input-cloud-api" class="block font-semibold mb-1.5 text-cyan-50">网易云元数据 API（backends.netease.base）</label>
-                    <input type="url" id="input-cloud-api" placeholder="例如：https://zm.wwoyun.cn/" class="dark-input w-full px-3.5 py-2.5 rounded-[12px] text-xs font-mono">
-                    <p class="text-cyan-100/65 mt-1">兼容 NeteaseCloudMusicApi，负责搜索、歌单详情与曲目分页列表。</p>
+                    <h2 style="margin: 0; font-size: 16px; font-weight: 700; color: #fff;">API 接口设置</h2>
+                    <p style="margin: 3px 0 0; font-size: 12px; color: var(--text-secondary);">配置仅保存在浏览器本地（localStorage），留空或恢复默认即采用 config.js 配置。</p>
+                </div>
+                <button id="close-api-modal-btn" type="button" class="tactile btn-t4" style="width: 30px; height: 30px; border-radius: 10px; font-size: 12px;">✕</button>
+            </div>
+
+            <div id="api-config-source" style="font-size: 12px; padding: 9px 12px; border-radius: 12px; background: rgba(255,255,255,0.09); border: 1px solid rgba(255,255,255,0.15);"></div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px; font-size: 12px;">
+                <div>
+                    <label for="input-cloud-api" style="display: block; font-weight: 600; margin-bottom: 6px;">网易云元数据 API（backends.netease.base）</label>
+                    <input type="url" id="input-cloud-api" placeholder="例如：https://zm.wwoyun.cn/" class="dark-input tabular" style="width: 100%; height: 38px; padding: 0 12px; border-radius: 12px; font-size: 12px;">
+                    <div style="color: var(--text-muted); margin-top: 4px;">兼容 NeteaseCloudMusicApi，负责榜单探索、搜索联想、专辑歌手与双语歌词。</div>
                 </div>
                 <div>
-                    <label for="input-api-base" class="block font-semibold mb-1.5 text-cyan-50">Meting 音频解析 API（backends.meting.base）</label>
-                    <input type="url" id="input-api-base" placeholder="例如：https://api.qijieya.cn/meting/" class="dark-input w-full px-3.5 py-2.5 rounded-[12px] text-xs font-mono">
-                    <p class="text-cyan-100/65 mt-1">兼容 Meting API，负责音频直链解析与歌词获取。</p>
+                    <label for="input-api-base" style="display: block; font-weight: 600; margin-bottom: 6px;">Meting 音频解析 API（backends.meting.base）</label>
+                    <input type="url" id="input-api-base" placeholder="例如：https://api.qijieya.cn/meting/" class="dark-input tabular" style="width: 100%; height: 38px; padding: 0 12px; border-radius: 12px; font-size: 12px;">
+                    <div style="color: var(--text-muted); margin-top: 4px;">兼容 Meting API，负责多码率与无损 FLAC 音频直链解析。</div>
                 </div>
             </div>
 
-            <div id="api-test-status" class="hidden rounded-[12px] p-3 text-xs border"></div>
+            <div id="api-test-status" class="hidden" style="border-radius: 12px; padding: 10px 12px; font-size: 12px; border: 1px solid rgba(255,255,255,0.2); line-height: 1.55;"></div>
 
-            <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/15">
-                <button id="reset-api-btn" type="button" class="tactile btn-t4 px-3 py-1.5 rounded-[10px] text-xs">恢复默认</button>
-                <div class="flex items-center gap-2">
-                    <button id="test-api-btn" type="button" class="tactile btn-t2 px-3.5 py-2 rounded-[12px] text-xs font-medium">测试连接</button>
-                    <button id="save-api-btn" type="button" class="tactile btn-t1 px-4 py-2 rounded-[12px] text-xs">保存设置</button>
+            <div style="display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding-top: 12px; border-top: 1px solid rgba(255,255,255,0.14);">
+                <button id="reset-api-btn" type="button" class="tactile btn-t4" style="padding: 7px 12px; border-radius: 10px; font-size: 12px;">恢复默认</button>
+                <div style="display: flex; align-items: center; gap: 8px;">
+                    <button id="test-api-btn" type="button" class="tactile btn-t2" style="padding: 8px 14px; border-radius: 12px; font-size: 12px;">测试连接与延迟</button>
+                    <button id="save-api-btn" type="button" class="tactile btn-t1" style="padding: 8px 16px; border-radius: 12px; font-size: 12px;">保存设置</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <!-- 主逻辑脚本文件（ES Module，自动加载 config.js） -->
-    <script type="module" src="script.js"></script>
+    <script type="module" src="./script.js"></script>
 </body>
 </html>
