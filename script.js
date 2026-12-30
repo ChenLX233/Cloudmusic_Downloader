@@ -79,7 +79,7 @@ const DEFAULT_UI_PREFS = {
     embedCover: true,
     embedFlacLyrics: true, // 同时控制 FLAC Vorbis LYRICS 与 MP3 ID3v2 USLT 内置歌词
     bilingualLyrics: true,
-    skipVipInBatch: true,
+    skipVipInBatch: false,
     downloadLrcFile: false,
     filenameTemplate: 'title-artist',
     concurrency: 3
