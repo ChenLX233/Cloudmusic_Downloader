@@ -4163,14 +4163,21 @@ async function openSongPreview(songId) {
         currentSongSource = deriveCurrentSongSourceLabel();
 
         const hiCover = normalizeCover(currentPlayingSong.cover, 800);
-        document.getElementById('bp-cover').src = currentPlayingSong.cover;
-        document.getElementById('bp-title').textContent = currentPlayingSong.title;
-        document.getElementById('bp-artist').textContent = currentPlayingSong.artist || '未知歌手';
-        document.getElementById('bp-time').textContent = '00:00 / --:--';
-        document.getElementById('bp-progress').style.width = '0%';
+        const bpCover = document.getElementById('bp-cover');
+        if (bpCover) bpCover.src = currentPlayingSong.cover;
+        const bpTitle = document.getElementById('bp-title');
+        if (bpTitle) bpTitle.textContent = currentPlayingSong.title;
+        const bpArtist = document.getElementById('bp-artist');
+        if (bpArtist) bpArtist.textContent = currentPlayingSong.artist || '未知歌手';
+        const bpTime = document.getElementById('bp-time');
+        if (bpTime) bpTime.textContent = '00:00 / --:--';
+        const bpProg = document.getElementById('bp-progress');
+        if (bpProg) bpProg.style.width = '0%';
 
-        document.getElementById('stage-cover').src = hiCover;
-        document.getElementById('stage-song-title').textContent = currentPlayingSong.title;
+        const stageCover = document.getElementById('stage-cover');
+        if (stageCover) stageCover.src = hiCover;
+        const stageTitle = document.getElementById('stage-song-title');
+        if (stageTitle) stageTitle.textContent = currentPlayingSong.title;
         const stageBadge = document.getElementById('stage-quality-badge');
         if (stageBadge) stageBadge.textContent = getQualityShortLabelById(br);
         const albumLink = document.getElementById('stage-album-link');
