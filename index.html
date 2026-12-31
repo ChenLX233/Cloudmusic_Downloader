@@ -217,12 +217,12 @@
                         <div id="detail-hero-meta" class="detail-hero-meta">--</div>
                     </div>
                     <div class="detail-hero-actions">
-                        <button id="hero-play-free-btn" type="button" class="tactile btn-t1 tool-chip" title="从第一首非 VIP 曲目开始连续试听">
+                        <button id="hero-play-free-btn" type="button" class="tactile btn-t1 tool-chip" title="从第一首开始连续试听当前列表">
                             <svg width="13" height="13" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
-                            <span>播放非 VIP</span>
+                            <span>播放</span>
                         </button>
-                        <button id="hero-select-free-btn" type="button" class="tactile btn-t2 tool-chip" title="一键将全部非 VIP 可完整下载曲目加入唱片箱">
-                            <span>+ 全选非 VIP</span>
+                        <button id="hero-select-free-btn" type="button" class="tactile btn-t2 tool-chip" title="一键将当前列表全部曲目加入唱片箱">
+                            <span>+ 全选</span>
                         </button>
                     </div>
                 </div>
@@ -242,15 +242,11 @@
                     </div>
 
                     <div class="toolbar-controls">
-                        <!-- 列表内即时筛选与非 VIP 过滤 -->
+                        <!-- 列表内即时筛选 -->
                         <div id="inline-filter-box" class="inline-filter-wrap">
                             <input type="text" id="inline-filter-input" placeholder="筛选本页曲目..." class="dark-input">
                             <button id="inline-filter-clear" type="button" class="tactile btn-t4 hidden" style="position: absolute; right: 5px; width: 20px; height: 20px; border-radius: 50%; font-size: 10px; display: flex; align-items: center; justify-content: center;">✕</button>
                         </div>
-
-                        <button id="filter-nonvip-btn" type="button" class="tactile btn-t2 tool-chip" title="仅显示非 VIP 可完整下载曲目">
-                            <span>仅看非 VIP</span>
-                        </button>
 
                         <!-- 隐藏原生 select 兼容值读写 -->
                         <select id="quality-select" class="hidden" aria-label="全局下载音质">
@@ -268,7 +264,6 @@
                             </button>
                         </div>
 
-                        <button id="select-free-page-btn" type="button" class="tactile btn-t2 tool-chip" title="勾选本页所有非 VIP 曲目">选本页非VIP</button>
                         <button id="select-page-btn" type="button" class="tactile btn-t2 tool-chip">全选本页</button>
                         <button id="select-all-btn" type="button" class="tactile btn-t2 tool-chip hidden" style="color: var(--cyan-bright); border-color: rgba(103,232,249,0.38);">全选全部</button>
                     </div>
@@ -284,7 +279,7 @@
             <!-- 极简页脚 -->
             <footer id="footer">
                 BY <a href="https://enashpinal.pages.dev" target="_blank" rel="noreferrer">Enashpinal</a>
-                <span class="hide-mobile" style="opacity: 0.65;"> · 快捷键：/ 搜索 · Space 播放暂停 · L 沉浸歌词</span>
+                <span class="hide-mobile" style="opacity: 0.65;"> · 快捷键：/ 搜索 · Space 播放暂停 · L 歌词界面</span>
             </footer>
         </div>
     </div>
@@ -307,44 +302,57 @@
         </button>
     </div>
 
-    <!-- 沉浸式黑胶与双语同步歌词舞台（点击播放栏封面或「词」按钮滑出） -->
-    <section id="lyrics-stage" aria-label="沉浸式同步歌词舞台">
+    <!-- 沉浸式歌词界面（仿网易云简约大封面 + 右侧元信息与 歌词/百科/相似推荐 胶囊切换） -->
+    <section id="lyrics-stage" aria-label="歌词与曲目详情界面">
         <div class="stage-grid">
-            <!-- 左：黑胶唱盘 + 高清封套 + 实时声学频谱 -->
+            <!-- 左：大尺寸实体方形圆角专辑封面 -->
             <div class="stage-artwork-col">
-                <div class="vinyl-turntable">
-                    <div class="vinyl-disc" aria-hidden="true"></div>
-                    <img id="stage-cover" src="" alt="专辑封面" class="stage-sleeve-img">
-                </div>
-                <canvas id="stage-spectrum-canvas" width="580" height="92" aria-hidden="true"></canvas>
-                <div style="text-align: center; max-width: 320px;">
-                    <div id="stage-song-title" style="font-size: 16.5px; font-weight: 700; line-height: 1.35; color: #fff; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;">未在播放</div>
-                    <div id="stage-song-meta" style="font-size: 12.5px; color: var(--text-secondary); margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">--</div>
+                <div class="stage-sleeve-frame">
+                    <img id="stage-cover" src="" alt="专辑封面" referrerpolicy="no-referrer" class="stage-sleeve-img">
                 </div>
             </div>
 
-            <!-- 右：双语逐行高亮弹簧滚动歌词流 -->
+            <!-- 右：标题与音质标签 + 专辑/歌手/来源 + 歌词/百科/相似推荐胶囊 Tab + 内容区 -->
             <div class="stage-lyrics-col">
-                <div class="stage-topbar">
-                    <div style="min-width: 0; display: flex; align-items: center; gap: 8px; overflow: hidden;">
-                        <span id="stage-mobile-title" style="font-size: 14px; font-weight: 700; color: #fff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">同步歌词</span>
-                        <span id="stage-lyric-hint" style="font-size: 12px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">双语同步歌词 · 点击任意行跳转播放进度</span>
+                <div class="stage-header-block">
+                    <div class="stage-title-row">
+                        <h2 id="stage-song-title" class="stage-main-title">未在播放</h2>
+                        <span id="stage-quality-badge" class="stage-tag-outline">320k</span>
+                        <button id="stage-close-btn" type="button" class="tactile stage-close-btn" title="收起歌词界面 (Esc / L)">✕</button>
                     </div>
-                    <div style="display: flex; align-items: center; gap: 7px; flex-shrink: 0;">
-                        <button id="stage-trans-toggle" type="button" class="tactile btn-t2 is-active" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px;" title="显示或隐藏双语翻译歌词">译文</button>
-                        <button id="stage-export-lrc-btn" type="button" class="tactile btn-t2" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px;" title="单独保存当前曲目 .lrc 歌词文件">导出 .lrc</button>
-                        <button id="stage-close-btn" type="button" class="tactile btn-t2" style="width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px;" title="收起歌词舞台 (Esc / L)">✕</button>
+                    <div class="stage-meta-line">
+                        <span>专辑: <button id="stage-album-link" type="button" class="stage-meta-link">--</button></span>
+                        <span>歌手: <button id="stage-artist-link" type="button" class="stage-meta-link">--</button></span>
+                        <span>来源: <span id="stage-source-text" class="stage-meta-val">--</span></span>
+                    </div>
+                    <div class="stage-tabs-row">
+                        <div class="stage-pill-tabs" role="tablist" aria-label="歌词页面板切换">
+                            <button type="button" role="tab" aria-selected="true" data-stage-tab="lyrics" class="stage-pill-tab active">歌词</button>
+                            <button type="button" role="tab" aria-selected="false" data-stage-tab="wiki" class="stage-pill-tab">百科</button>
+                            <button type="button" role="tab" aria-selected="false" data-stage-tab="simi" class="stage-pill-tab">相似推荐</button>
+                        </div>
+                        <div id="stage-lyrics-tools" class="stage-lyrics-tools">
+                            <button id="stage-trans-toggle" type="button" class="tactile stage-mini-pill is-active" title="开关双语译文">译</button>
+                            <button id="stage-export-lrc-btn" type="button" class="tactile stage-mini-pill" title="导出当前曲目 .lrc 歌词">.lrc</button>
+                        </div>
                     </div>
                 </div>
 
+                <!-- 面板 1：同步歌词流 -->
                 <div id="lyrics-scroll-viewport" class="lyrics-scroll-viewport">
-                    <div class="lyric-line active"><div class="lyric-orig">选择一首曲目开始试听，即可体验逐行同步双语歌词</div></div>
+                    <div class="lyric-line active"><div class="lyric-orig">选择一首曲目开始试听，即可同步查看歌词</div></div>
                 </div>
+
+                <!-- 面板 2：音乐百科（接入 /song/wiki/summary） -->
+                <div id="stage-wiki-panel" class="stage-subpanel hidden"></div>
+
+                <!-- 面板 3：相似推荐（接入 /simi/song） -->
+                <div id="stage-simi-panel" class="stage-subpanel hidden"></div>
             </div>
         </div>
     </section>
 
-    <!-- 沉底通栏试听播放栏（占满底端 100%，真实原曲时长，歌名右侧配备独立音质上拉窗口） -->
+    <!-- 沉底通栏试听播放栏（沿用简洁专业桌面端布局：左黑胶圆形封面+歌名歌手 | 中播放模式/上/主播/下/播放队列 | 右音质框/加唱片箱/词/音量/更多） -->
     <div id="bottom-player" class="dark-glass-strong">
         <audio id="preview-audio" preload="metadata" referrerpolicy="no-referrer"></audio>
 
@@ -356,71 +364,76 @@
         </div>
 
         <div class="player-inner">
-            <!-- 左：封面（点击展开歌词舞台） + 歌名 + 独立音质上拉按钮 + 频谱 + 歌手 -->
+            <!-- 左：圆形黑胶旋转封面（点击展开歌词页） + 歌名 + 歌手 -->
             <div class="player-left">
-                <button id="bp-cover-btn" type="button" class="tactile player-cover-btn" title="展开 / 收起沉浸式歌词舞台 (L)">
-                    <img id="bp-cover" src="" alt="封面">
+                <button id="bp-cover-btn" type="button" class="tactile bp-vinyl-btn" title="展开 / 收起歌词界面 (L)">
+                    <span class="bp-vinyl-ring" aria-hidden="true"></span>
+                    <img id="bp-cover" src="" alt="封面" referrerpolicy="no-referrer" class="bp-vinyl-cover">
                     <span class="player-cover-expand-hint">
-                        <svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path></svg>
+                        <svg width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path></svg>
                     </span>
                 </button>
                 <div class="player-meta">
                     <div class="player-title-row">
                         <span id="bp-title">未在播放</span>
-                        <div id="bp-quality-dropdown" style="position: relative; flex-shrink: 0;">
-                            <button id="bp-quality-btn" type="button" class="tactile btn-t2" aria-haspopup="listbox" aria-expanded="false" title="调整试听与当前歌曲下载音质（不影响全局批量音质）">
-                                <span id="bp-quality-label">320k</span>
-                                <svg id="bp-quality-arrow" width="11" height="11" style="opacity: 0.85; transition: transform 200ms ease;" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-                                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"></path>
-                                </svg>
-                            </button>
-                        </div>
-                        <div id="bp-eq" class="eq-wrap" style="opacity: 0.2;">
-                            <span class="eq-bar"></span>
-                            <span class="eq-bar"></span>
-                            <span class="eq-bar"></span>
-                            <span class="eq-bar"></span>
-                        </div>
                     </div>
-                    <div id="bp-artist" class="player-sub-row">--</div>
+                    <div class="player-sub-row">
+                        <span id="bp-artist">--</span>
+                        <span id="bp-time" class="tabular bp-time-inline"></span>
+                    </div>
                 </div>
             </div>
 
-            <!-- 中：播放模式 / 上一首 / 播放暂停 / 下一首 + 真实时长 -->
+            <!-- 中：播放模式 / 上一首 / 亮天青圆形主播放键 / 下一首 / 播放队列 -->
             <div class="player-center">
-                <button id="bp-mode-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="播放模式：列表循环">
-                    <svg id="bp-mode-icon" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                <button id="bp-mode-btn" type="button" class="tactile bp-icon-btn hide-mobile" title="播放模式：列表循环">
+                    <svg id="bp-mode-icon" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" d="M17 1l4 4-4 4M3 11V9a4 4 0 014-4h14M7 23l-4-4 4-4m14-2v2a4 4 0 01-4 4H3"></path>
                     </svg>
                 </button>
-                <button id="bp-prev-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="上一首">
-                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
+                <button id="bp-prev-btn" type="button" class="tactile bp-icon-btn hide-mobile" title="上一首">
+                    <svg width="19" height="19" fill="currentColor" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6l8.5 6V6z"></path></svg>
                 </button>
-                <button id="bp-play-btn" type="button" class="tactile" title="播放 / 暂停 (Space)">
-                    <svg id="bp-play-icon" width="17" height="17" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
+                <button id="bp-play-btn" type="button" class="tactile bp-main-play-btn" title="播放 / 暂停 (Space)">
+                    <svg id="bp-play-icon" width="18" height="18" fill="currentColor" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"></path></svg>
                 </button>
-                <button id="bp-next-btn" type="button" class="tactile btn-t4 circle-action-btn hide-mobile" title="下一首">
-                    <svg width="16" height="16" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
+                <button id="bp-next-btn" type="button" class="tactile bp-icon-btn hide-mobile" title="下一首">
+                    <svg width="19" height="19" fill="currentColor" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zM16 6v12h2V6h-2z"></path></svg>
                 </button>
-                <span id="bp-time" class="tabular hide-mobile" style="font-size: 11.5px; color: var(--text-secondary); margin-left: 4px;">00:00 / --:--</span>
+                <button id="bp-queue-btn" type="button" class="tactile bp-icon-btn" title="当前播放队列" aria-haspopup="dialog" aria-expanded="false">
+                    <svg width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h10"></path>
+                        <path fill="currentColor" stroke="none" d="M17 15.5l4.5 2.5-4.5 2.5z"></path>
+                    </svg>
+                </button>
             </div>
 
-            <!-- 右：歌词舞台切换 + 下载当前曲目 + 音量 + 关闭 -->
+            <!-- 右：音质框按钮 / 加入唱片箱 / 词 / 音量图标 / 更多(...) -->
             <div class="player-right">
-                <button id="bp-lyrics-btn" type="button" class="tactile btn-t2" style="padding: 5px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700;" title="展开 / 收起同步歌词舞台 (L)">词</button>
-                <button id="bp-download-btn" type="button" class="tactile btn-t2" style="padding: 6px 11px; border-radius: 999px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px;" title="按试听栏所选音质下载当前歌曲">
-                    <svg width="13.5" height="13.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V4"></path>
-                    </svg>
-                    <span class="hide-mobile">下载此曲</span>
-                </button>
-                <div class="hide-mobile" style="display: flex; align-items: center; gap: 6px; color: var(--text-secondary);">
-                    <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 010 7.07"></path>
-                    </svg>
-                    <input id="bp-volume" type="range" min="0" max="100" value="85" class="studio-slider" style="width: 62px;" title="音量">
+                <div id="bp-quality-dropdown" style="position: relative; flex-shrink: 0;">
+                    <button id="bp-quality-btn" type="button" class="tactile bp-quality-box" aria-haspopup="listbox" aria-expanded="false" title="调整试听与当前歌曲下载音质">
+                        <span id="bp-quality-label">极高</span>
+                    </button>
                 </div>
-                <button id="bp-close-btn" type="button" class="tactile btn-t4 circle-action-btn" style="font-size: 12px;" title="关闭播放栏">✕</button>
+                <button id="bp-crate-btn" type="button" class="tactile bp-icon-btn" title="加入 / 移出待下载唱片箱">
+                    <svg width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <rect x="4" y="5" width="16" height="15" rx="3"></rect>
+                        <path stroke-linecap="round" d="M8 2.5h8M12 9.5v6M9 12.5h6"></path>
+                    </svg>
+                </button>
+                <button id="bp-lyrics-btn" type="button" class="tactile bp-icon-btn bp-lyric-char-btn" title="展开 / 收起歌词界面 (L)">词</button>
+                <button id="bp-volume-btn" type="button" class="tactile bp-icon-btn hide-mobile" title="调节音量（点击静音）" aria-haspopup="dialog" aria-expanded="false">
+                    <svg id="bp-volume-icon" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H3v6h3l5 4V5zM15.54 8.46a5 5 0 010 7.07M18.36 5.64a9 9 0 010 12.72"></path>
+                    </svg>
+                </button>
+                <button id="bp-more-btn" type="button" class="tactile bp-icon-btn" title="更多操作（下载此曲 / 收藏 / 导出歌词 / 关闭播放栏）" aria-haspopup="menu" aria-expanded="false">
+                    <svg width="19" height="19" fill="currentColor" viewBox="0 0 24 24">
+                        <circle cx="5" cy="12" r="1.7"></circle>
+                        <circle cx="12" cy="12" r="1.7"></circle>
+                        <circle cx="19" cy="12" r="1.7"></circle>
+                    </svg>
+                </button>
             </div>
         </div>
     </div>
@@ -429,6 +442,14 @@
     <div id="omnibox-popover" class="glass-popover popover-closed" role="listbox"></div>
     <div id="quality-dropdown-menu" class="glass-popover popover-closed" style="position: fixed; z-index: 58; width: 164px; border-radius: 16px; padding: 6px;" role="listbox"></div>
     <div id="bp-quality-menu" class="glass-popover dropup popover-closed" style="position: fixed; z-index: 58; width: 178px; border-radius: 16px; padding: 6px;" role="listbox"></div>
+    <div id="bp-queue-popover" class="glass-popover dropup popover-closed" style="position: fixed; z-index: 58; width: min(360px, calc(100vw - 24px)); border-radius: 18px; padding: 12px;" role="dialog" aria-label="当前播放队列"></div>
+    <div id="bp-volume-popover" class="glass-popover dropup popover-closed" style="position: fixed; z-index: 58; width: 48px; border-radius: 16px; padding: 12px 8px; display: flex; flex-direction: column; align-items: center; gap: 8px;" role="dialog" aria-label="音量调节">
+        <span id="bp-volume-pct" class="tabular" style="font-size: 10.5px; color: var(--text-secondary);">85</span>
+        <div class="bp-vol-slider-box">
+            <input id="bp-volume" type="range" min="0" max="100" value="85" class="studio-slider bp-vol-vertical" title="音量">
+        </div>
+    </div>
+    <div id="bp-more-menu" class="glass-popover dropup popover-closed" style="position: fixed; z-index: 58; width: 196px; border-radius: 16px; padding: 6px;" role="menu"></div>
     <div id="bp-seek-tooltip" class="glass-popover hidden">00:00</div>
 
     <!-- 弹窗 1：界面透明度、琉璃色调与内嵌下载设置（单击顶部灵动岛打开） -->
